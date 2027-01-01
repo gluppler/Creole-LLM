@@ -152,7 +152,7 @@ function hooks(env = {}, { seed = true } = {}) {
   const host = { CLAUDE_PLUGIN_DATA: join(base, 'data'), ...env };
   const call = (event, extra = {}) => handle({ session_id: 's1', transcript_path: transcript, hook_event_name: event, ...extra }, host);
   const sub = (event, extra = {}) => call(event, { agent_id: 'a1', agent_type: 'general-purpose', ...extra });
-  const usage = (tokens) => writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { content: 'Read src/config.rs', model: 'claude-opus-5-5', usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: tokens, output_tokens: 9 } } })}\n`);
+  const usage = (tokens) => writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { content: 'Read src/config.rs and src/log.rs', model: 'claude-opus-5-5', usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: tokens, output_tokens: 9 } } })}\n`);
   const dir = join(host.CLAUDE_PLUGIN_DATA || host.PLUGIN_DATA, 'sessions', 's1');
   if (seed) addUser(dir, 'Port the CLI to Rust, no async runtime');
   return { call, sub, usage, dir, host };

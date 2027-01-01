@@ -104,3 +104,17 @@ test('a valid retry resets rejections, healthy restores reset degradation, two l
   assert.equal(usage(130000), null);
   assert.doesNotMatch(call('SubagentStart').hookSpecificOutput.additionalContext, /src\/pay.js/);
 });
+
+test('a subagent cannot introduce an unsupported path through a delta', t => {
+  const { call, dir, transcript } = fixture(t);
+  call('Stop', { last_assistant_message: graph });
+  const delta = '<!-- creole delta v2 · pass 2 · 2026-10-11T00:01:00Z · 130000 tokens -->\n+ B2: `src/other.js`: refund\nL: Read code';
+  const event = { agent_id: 'worker', last_assistant_message: delta, agent_transcript_path: transcript };
+  const save = text => writeFileSync(transcript, JSON.stringify({ type: 'assistant', isSidechain: true, message: { content: text } }));
+  save(delta);
+  assert.match(call('SubagentStop', event).reason, /not in the conversation/);
+  assert.equal(loadGraph(dir).pass, 1);
+  save('Read src/other.js\n' + delta);
+  assert.equal(call('SubagentStop', event), null);
+  assert.equal(loadGraph(dir).pass, 2);
+});

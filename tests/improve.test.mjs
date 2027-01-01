@@ -32,6 +32,8 @@ function fixture(t, mode = 'repair') {
       if (name === 'npm') {
         if (args.join(' ') !== 'run verify') process.exit(9);
         if (before === '// broken') {
+          console.log('ok 3 - ignores other failures');
+          console.log('  failureType: testCodeFailure');
           console.error('FAIL: fix-receipts');
           process.exit(1);
         }
@@ -89,7 +91,10 @@ test('improve repairs only the failing candidate and leaves savings pending with
     assert.equal(first.before, '// base');
     const steps = log.filter(call => call.cwd === first.cwd);
     assert.deepEqual(steps.map(call => call.name), name === 'codex' ? [name, 'npm', name, 'npm'] : [name, 'npm']);
-    if (name === 'codex') assert.match(steps[2].args[0], /FAIL: fix-receipts/);
+    if (name === 'codex') {
+      assert.match(steps[2].args[0], /FAIL: fix-receipts/);
+      assert.doesNotMatch(steps[2].args[0], /ignores other failures|testCodeFailure/);
+    }
     assert.equal(steps.at(-1).before, '// ' + name);
     assert.equal(readFileSync(join(first.cwd, 'lib/candidate.mjs'), 'utf8'), '// ' + name);
   }

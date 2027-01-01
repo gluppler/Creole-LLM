@@ -52,7 +52,8 @@ function verify(cwd) {
     return;
   }
   const log = result.stdout + '\n' + result.stderr;
-  const lines = log.split('\n').filter(line => /not ok|FAIL|error:|expected:|actual:|out of date:/i.test(line));
+  const lines = log.replace(/error: \|-?\r?\n\s*/g, 'error: ').split('\n')
+    .map(line => line.trim()).filter(line => /^(?:not ok |FAIL\b|error:|location:|expected:|actual:|out of date:)/i.test(line));
   return redactSecrets(lines.join('\n') || log || 'Verification failed').slice(0, 1600);
 }
 

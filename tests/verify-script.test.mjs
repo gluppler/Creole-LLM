@@ -40,6 +40,7 @@ test('check each hook path and nested marketplace source', t => {
     ['.agents/plugins/marketplace.json', './', './missing'],
     ['hooks/hooks.json', 'creole-module.mjs', 'missing.mjs'],
     ['hooks/codex-hooks.json', 'creole-hook.mjs', 'missing.mjs'],
+    ['hooks/codex-hooks.json', 'CLAUDE_PLUGIN_ROOT', 'OTHER_ROOT'],
     ['hooks/cursor-hooks.json', 'creole-hook.mjs', 'missing.mjs'],
     ['hooks/qoder-hooks.json', 'creole-hook.mjs', 'missing.mjs'],
     ['hooks/copilot-hooks.json', '$PLUGIN_ROOT/hooks', '$PLUGIN_ROOT/missing'],
@@ -53,4 +54,10 @@ test('check each hook path and nested marketplace source', t => {
     assert.throws(() => checkManifests(root), /missing|invalid relative path|unrecognized hook command/, path);
     writeFileSync(file, original);
   }
+});
+
+test('an empty hook event cannot silently disconnect a validator', t => {
+  const root = fixture(t, ['package.json', 'hooks']);
+  writeFileSync(join(root, 'hooks/test.json'), JSON.stringify({ hooks: { PreToolUse: [] } }));
+  assert.throws(() => checkManifests(root), /Empty hook event/);
 });
