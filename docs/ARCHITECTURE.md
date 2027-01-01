@@ -64,5 +64,7 @@ report back once. Neither mode runs in CI. A [signed comparison](BENCHMARKS.md)
 binds measured runs to the candidate file contents. The
 [release job](../.github/workflows/test.yml) checks this evidence and
 [prepares the release](../scripts/release.mjs) before it can write a tag.
+After GitHub publication, the [npm job](../scripts/npm-release.mjs) checks the
+asset digest and publishes those same bytes using a short-lived identity.
 
 See [the contributor guide](../CONTRIBUTING.md) for the commands and version policy.

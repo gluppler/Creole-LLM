@@ -99,13 +99,19 @@ test('a release needs the tested main push, full history and the signed gate bef
   for (const change of [{ GITHUB_ACTIONS: '' }, { GITHUB_EVENT_NAME: 'pull_request' }, { GITHUB_REF: 'refs/heads/dev' },
     { GITHUB_REF: 'refs/tags/v2.1.0' }, { GITHUB_SHA: 'b'.repeat(40) }]) assert.throws(() => guard({ ...env, ...change }, sha));
   const yaml = readFileSync('.github/workflows/test.yml', 'utf8');
-  const [checks, release] = yaml.split('\n  release:\n');
+  const [checks, release, npm] = yaml.split(/\n  (?:release|npm):\n/);
   assert.match(checks, /run: npm run verify/);
-  assert.doesNotMatch(checks, /contents: write|GITHUB_TOKEN/);
+  assert.doesNotMatch(checks, /contents: write|GITHUB_TOKEN|id-token: write/);
   assert.match(release, /needs: test\s+if: github.event_name == 'push' && github.ref == 'refs\/heads\/main'/);
   assert.match(release, /ref: \$\{\{ github.sha \}\}\s+fetch-depth: 0/);
   assert.match(release, /CREOLE_BENCHMARK_PUBLIC_KEY[\s\S]*release.mjs prepare[\s\S]*GITHUB_TOKEN[\s\S]*release.mjs publish/);
-  assert.doesNotMatch(yaml, /npm publish|local-loop\.mjs|improve\.mjs|pull_request_target/);
+  assert.doesNotMatch(release, /id-token: write/);
+  assert.match(npm, /needs: release\s+if: .+github.event_name == 'push' && github.ref == 'refs\/heads\/main'/);
+  assert.match(npm, /environment: npm[\s\S]+group: creole-llm-npm\s+queue: max/);
+  assert.match(npm, /contents: read\s+id-token: write/);
+  assert.match(npm, /needs\.release\.outputs\.tag[\s\S]+needs\.release\.outputs\.digest[\s\S]+node scripts\/npm-release\.mjs/);
+  assert.doesNotMatch(npm, /contents: write|secrets\./);
+  assert.doesNotMatch(yaml, /NODE_AUTH_TOKEN|NPM_TOKEN|local-loop\.mjs|improve\.mjs|pull_request_target/);
 });
 
 test('publication stops if the tag changes during upload', async () => {

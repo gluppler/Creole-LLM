@@ -1,9 +1,10 @@
-// Prepare without a write token. The publishing step imports only Node built-ins.
+// Keep the runtime and benchmark code out of the publishing step.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { newer, stableVersion } from './semver.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const digest = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
@@ -17,19 +18,15 @@ export function guard(env, head) {
 
 export async function prepare(cwd) {
   const { releaseVersion, setVersion } = await import('./version.mjs');
-  const { checkManifests, stableVersion } = await import('./manifests.mjs');
+  const { checkManifests } = await import('./manifests.mjs');
   const sha = git(cwd, 'rev-parse', 'HEAD');
   if (git(cwd, 'status', '--porcelain')) throw new Error('Dirty release checkout');
   const version = releaseVersion(cwd);
   const tag = 'v' + version;
   const prior = git(cwd, 'tag', '--merged', sha, '--sort=-version:refname').split('\n')
     .find(name => name.startsWith('v') && stableVersion.test(name.slice(1)));
-  if (prior) {
-    const want = version.split('.').map(BigInt), have = prior.slice(1).split('.').map(BigInt);
-    const i = want.findIndex((n, index) => n !== have[index]);
-    if (i < 0 ? git(cwd, 'rev-parse', prior + '^{}') !== sha : want[i] < have[i])
-      throw new Error('Release ' + tag + ' must advance past ' + prior);
-  }
+  if (prior && !(prior === tag ? git(cwd, 'rev-parse', prior + '^{}') === sha : newer(version, prior.slice(1))))
+    throw new Error('Release ' + tag + ' must advance past ' + prior);
   const stage = mkdtempSync(join(tmpdir(), 'creole-release-'));
   try {
     const archive = join(stage, 'source.tar');
@@ -142,6 +139,7 @@ async function main(action) {
     if (plan.sha !== sha || !/^v\d+\.\d+\.\d+$/.test(plan.tag)) throw new Error('Mismatched release plan');
     plan.asset.bytes = Buffer.from(plan.asset.bytes, 'base64');
     const release = await publish(plan, github);
+    appendFileSync(process.env.GITHUB_OUTPUT, 'tag=' + plan.tag + '\ndigest=' + plan.asset.digest + '\n');
     console.log('Released', release.html_url);
   } else throw new Error('Missing action or token');
 }

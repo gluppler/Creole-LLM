@@ -1,8 +1,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, sep } from 'node:path';
 import { skillMetadata } from '../lib/creole-graph.mjs';
-
-export const stableVersion = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/;
+import { stableVersion } from './semver.mjs';
 
 export function* manifests(root, dir = '') {
   for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {

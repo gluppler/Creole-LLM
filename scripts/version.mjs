@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { manifests, stableVersion } from './manifests.mjs';
+import { manifests } from './manifests.mjs';
+import { stableVersion } from './semver.mjs';
 
 export function releaseVersion(root) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });

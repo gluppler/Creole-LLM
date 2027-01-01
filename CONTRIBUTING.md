@@ -99,7 +99,7 @@ Actions permission to write contents and a trusted
 [`CREOLE_BENCHMARK_PUBLIC_KEY`](docs/BENCHMARKS.md#attest-and-verify). The
 preparation step verifies the signed report against the checkout before staging
 a package. A missing or stale report blocks the release before any tag is created.
-Only the publication step receives the write token. No job publishes to npm.
+Only the GitHub publication step receives the repository write token.
 
 The most recent change to the top-level `package.json` version establishes a
 stable version. For each subsequent first-parent commit, including merge commits,
@@ -131,3 +131,20 @@ checks the SHA-256 digest and tag again, then publishes. Rerun the failed job fo
 an interrupted upload. It clears only an empty GitHub `starter` placeholder of
 the expected name on its own draft. A matching published release is left alone. A tag pointing
 elsewhere, a foreign draft or a mismatched upload stops the job for inspection.
+
+### Publish to npm
+
+Set up [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) once
+in the settings for `creole-llm`. Choose GitHub Actions, owner `gluppler`,
+repository `Creole-LLM`, workflow filename `test.yml`, and allow direct
+`npm publish`. For branch protection, restrict the GitHub environment `npm`
+to `main` and set the optional environment field on npm to `npm` as well.
+The workflow needs neither a local npm login nor a stored npm token.
+
+After the GitHub Release succeeds, only the npm job receives `id-token: write`.
+It uses Node 24 and requires npm 11.5.1 or newer. Jobs queue by package name.
+The [publisher](scripts/npm-release.mjs) downloads the GitHub tarball, checks
+its SHA-256 digest, publishes it without lifecycle scripts and checks the
+registry's SHA-512 integrity. A matching version is safe to rerun. A conflict,
+a registry error or a new version below `latest` stops the job. If the upload
+is interrupted or the registry is slow to update, rerun the failed job.

@@ -101,3 +101,4 @@ secrets*
 !/tests/improve.test.mjs
 !/tests/version.test.mjs
 !/tests/release.test.mjs
+!/tests/npm-release.test.mjs

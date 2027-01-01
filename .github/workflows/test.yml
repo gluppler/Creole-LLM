@@ -36,6 +36,9 @@ jobs:
   release:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    outputs:
+      tag: ${{ steps.github-release.outputs.tag }}
+      digest: ${{ steps.github-release.outputs.digest }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -57,6 +60,33 @@ jobs:
           CREOLE_BENCHMARK_PUBLIC_KEY: ${{ vars.CREOLE_BENCHMARK_PUBLIC_KEY }}
         run: node scripts/release.mjs prepare
       - name: Tag the verified commit and publish its GitHub release
+        id: github-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/release.mjs publish
+
+  npm:
+    needs: release
+    if: github.repository == 'gluppler/Creole-LLM' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    concurrency:
+      group: creole-llm-npm
+      queue: max
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Publish the verified GitHub asset to npm
+        env:
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          RELEASE_DIGEST: ${{ needs.release.outputs.digest }}
+        run: node scripts/npm-release.mjs
