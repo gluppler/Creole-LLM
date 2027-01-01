@@ -274,7 +274,8 @@ test('language tiers opt in, honor the activation threshold and keep the default
   const auto = core.config({ CREOLE_LANGUAGE_TIER: 'auto' });
   assert.equal(core.languageContext(skill, core.config({})), full);
   assert.ok(full.length <= 3500);
-  assert.ok(compact.length >= 900 && compact.length <= 1250 && compact.length <= full.length * 0.36);
+  assert.ok(compact.length >= 900 && compact.length <= full.length * 0.36);
+  assert.ok(Buffer.byteLength(compact) < 1036, 'Keep compact instructions smaller than v2.1.0 (1,036 bytes)');
   assert.equal(core.languageContext(skill, auto, 19999), compact);
   assert.equal(core.languageContext(skill, auto, 20000), full);
   assert.equal(core.languageContext('', auto), '');
