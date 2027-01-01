@@ -836,6 +836,7 @@ test('Codex adds PreToolUse and omits PreCompact and the function-hook module', 
   const codex = JSON.parse(readFileSync(join(root, 'hooks', 'codex-hooks.json'), 'utf8'));
   const { PreCompact, ...shared } = JSON.parse(JSON.stringify(claude.hooks).replaceAll('||process.env.GROK_PLUGIN_ROOT', ''));
   assert.ok(PreCompact && shared.SessionEnd && shared.SubagentStart);
+  shared.SessionEnd[0].hooks[0].timeout = 3; // Codex clamps this event to three seconds.
   assert.deepEqual(codex, { hooks: { ...shared, PreToolUse: shared.PostToolUse } });
   assert.deepEqual(claude.modules, ['./creole-module.mjs']);
   assert.equal(JSON.parse(readFileSync(join(root, '.codex-plugin', 'plugin.json'), 'utf8')).hooks, './hooks/codex-hooks.json');

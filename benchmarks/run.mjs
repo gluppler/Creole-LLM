@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, cpSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -106,6 +107,16 @@ async function execute(row, peer) {
   const cwd = join(dir, 'work');
   try {
     cpSync(join(root, task.id, 'fixture'), cwd, { recursive: true });
+    if (row.agent !== 'mock') {
+      // Give every arm the same HEAD without inheriting Git settings or hooks.
+      const date = '2000-01-01T00:00:00Z';
+      const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1',
+        GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
+      const git = (...args) => execFileSync('git', args, { cwd, env });
+      git('init', '-q', '-b', 'main', '--template=');
+      git('add', '-f', '.');
+      git('-c', 'user.name=Benchmark', '-c', 'user.email=benchmark@example.invalid', 'commit', '-qm', 'Fixture');
+    }
     const metrics = row.agent === 'mock' ? mock(task, oracle, cwd, row) : runLive({ ...row, peer }, task.prompts, dir, cwd);
     return { ...row, ...metrics, ...oracle.check(cwd), status: 'ok' };
   } finally {

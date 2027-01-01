@@ -40,6 +40,10 @@ A full live comparison starts **60 sessions**, including long tasks and
 delegation. This can consume substantial quota. Check the host's telemetry
 before spending. Never fill gaps with prices or model names you inferred.
 
+Live runs need Git. Each session starts with the same fixture committed in
+a fresh local repository so the agent can inspect its changes with `git diff`.
+Setup runs before timing and uses no global Git configuration or hooks.
+
 Set `CREOLE_BENCH_PLUGINS` to a directory outside the checkout containing
 `ponytail/`, `i-have-adhd/` and `caveman/`. Supply reviewed, pinned versions
 of the matching host integrations. Keep credentials and unrelated files out.

@@ -75,8 +75,25 @@ function comparison(t, agent, check) {
   `, { mode: 0o755 });
   const run = (arms = 'ponytail') => spawnSync(process.execPath,
     ['benchmarks/run.mjs', '--agent', agent, '--tasks', 'short-bugfix', '--arms', arms, '--out', file], { env, encoding: 'utf8' });
-  return { dir, peer, file, run };
+  return { dir, peer, file, run, env };
 }
+
+test('live Codex arms start clean and can diff edits against the fixture', t => {
+  const { dir, peer, run, env } = comparison(t, 'codex', `
+    const git = (...args) => require('node:child_process').execFileSync('git', args, { encoding: 'utf8' });
+    assert.equal(git('status', '--porcelain'), '');
+    const before = fs.readFileSync('retry.json', 'utf8');
+    assert.equal(git('show', 'HEAD:retry.json'), before);
+    fs.writeFileSync('retry.json', '{}');
+    assert.ok(git('diff', '--', 'retry.json').includes('-' + before.trimEnd()));
+  `);
+  writeFileSync(join(peer, 'AGENTS.md'), 'peer');
+  env.GIT_CONFIG_GLOBAL = join(dir, '.gitconfig');
+  writeFileSync(env.GIT_CONFIG_GLOBAL, '[core]\n hooksPath = ' + dir);
+  writeFileSync(join(dir, 'pre-commit'), `#!${process.execPath}\nprocess.exit(1)`, { mode: 0o755 });
+  const result = run('native,ponytail');
+  assert.equal(result.status, 0, result.stderr);
+});
 
 test('comparison plugins load only the selected local fixture in each fake CLI', t => {
   for (const [agent, check] of Object.entries({
