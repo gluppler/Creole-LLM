@@ -266,3 +266,22 @@ test('session store: the diagnostic log keeps its last 50 records, each within 2
   assert.ok(kept.length <= 50 && kept.every((l) => Buffer.byteLength(l) <= 2048), `${kept.length} records`);
   assert.deepEqual(JSON.parse(kept.at(-1)), { event: 'degraded', reason: 'overflow' });
 });
+
+test('language tiers opt in, honor the activation threshold and keep the default language intact', () => {
+  const skill = core.readSkill();
+  const full = core.languageContext(skill);
+  const compact = core.languageContext(skill, core.config({ CREOLE_LANGUAGE_TIER: 'compact' }), 200000);
+  const auto = core.config({ CREOLE_LANGUAGE_TIER: 'auto' });
+  assert.equal(core.languageContext(skill, core.config({})), full);
+  assert.ok(full.length <= 3500);
+  assert.ok(compact.length >= 900 && compact.length <= 1250 && compact.length <= full.length * 0.36);
+  assert.equal(core.languageContext(skill, auto, 19999), compact);
+  assert.equal(core.languageContext(skill, auto, 20000), full);
+  assert.equal(core.languageContext('', auto), '');
+  assert.deepEqual(core.config({ CREOLE_LANGUAGE_TIER: 'bad', CREOLE_CODEX_MODE: 'no', CREOLE_ACTIVATE_TOKENS: '0' }).invalid,
+    ['CREOLE_LANGUAGE_TIER', 'CREOLE_CODEX_MODE', 'CREOLE_ACTIVATE_TOKENS']);
+  assert.deepEqual(core.measureCompressionRatio('one two three four', 'one two'),
+    { characters: 7 / 18, words: 1 / 2, estimatedTokens: 2 / 5 });
+  assert.deepEqual(core.measureCompressionRatio('', ''), { characters: null, words: null, estimatedTokens: null });
+  assert.equal(core.measureCompressionRatio(full, compact).characters, compact.length / full.length);
+});

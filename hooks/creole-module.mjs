@@ -1,7 +1,7 @@
 // Creole for Claude Code's function hooks (2.1.287+): Creole compacts the session itself, with no
 // help from the agent and without the engine's summarizer.
 //
-//   prompt.compose    append the Creole language (SKILL.md's Language section) to every system prompt
+//   prompt.compose    append the selected Creole language rules to every system prompt
 //   prompt.context    open each conversation, and again after each compaction, with the project block:
 //                     the codebase map (hooks/creole-scan.mjs, a process of its own), labeled as a record
 //                     and not instructions
@@ -383,6 +383,13 @@ async function committed($, s) {
   s.sinceCompact = 0;
 }
 
+// The startup estimate can include only tools and the system prompt. Promote on conversation usage
+// and keep the full rules after compaction even when the next measurement falls below the threshold.
+function activateLanguage(s, tokens) {
+  if (s.language && !s.promoted && s.cfg.languageTier === 'auto' && tokens >= s.cfg.activateTokens)
+    s.promoted = languageContext(s.skillText);
+}
+
 // One compaction, from the fork to the replacement or the engine's own compaction. It runs over
 // e.messages and the stored graph; input arriving meanwhile, a subagent's merge, a /clear, or another
 // model or window makes its graph stale, and a stale graph replaces nothing and is not stored.
@@ -406,6 +413,7 @@ async function compact($, s, e, next) {
     source: [conversationText(e.messages), renderGraph(base), ...(users ?? [])].join('\n'),
   };
   const { context } = await $.session.usage();
+  activateLanguage(s, context.tokens);
   const model = await $.session.model().catch(() => null);
   const stale = async () =>
     s.rev !== rev ||
@@ -609,7 +617,8 @@ export const register = (on, options = {}) => {
     ownsEngine: false, // whether Creole may move the engine's auto-compaction point
     skill: null, // SKILL.md's graph instructions for the fork, without its Language section (graphSkill)
     skillText: '', // SKILL.md whole, whose Subagents section comes with a shared graph
-    language: '', // the system prompt section that teaches the Creole language ('' when off)
+    language: '', // startup rules, also used to remove the SessionStart copy ('' when off)
+    promoted: '', // full rules after auto activation
     model: null, // the main loop's model, whose change rebases the trigger
     root: null, // the project root the codebase map is of (null when the wiki is off)
     shared: new Set(), // the subagents given the session graph, whose answers merge
@@ -635,6 +644,8 @@ export const register = (on, options = {}) => {
       CREOLE_HEADROOM_TOKENS: await $.env.get('CREOLE_HEADROOM_TOKENS'),
       CREOLE_MAX_WORDS: await $.env.get('CREOLE_MAX_WORDS'),
       CREOLE_LANGUAGE: await $.env.get('CREOLE_LANGUAGE'),
+      CREOLE_LANGUAGE_TIER: await $.env.get('CREOLE_LANGUAGE_TIER'),
+      CREOLE_ACTIVATE_TOKENS: await $.env.get('CREOLE_ACTIVATE_TOKENS'),
       CREOLE_WIKI: await $.env.get('CREOLE_WIKI'),
       CREOLE_CHECKPOINT: await $.env.get('CREOLE_CHECKPOINT'),
       CLAUDE_PLUGIN_OPTION_THRESHOLD_PERCENT: options.threshold_percent,
@@ -655,7 +666,8 @@ export const register = (on, options = {}) => {
     await sweep($, s, sid).catch(() => {});
     // Set before the usage call below, which may compose the system prompt. Read once per process:
     // CREOLE_LANGUAGE changes nothing in a running session, whose prompt the host has cached.
-    s.language = s.cfg.language ? languageContext(skill) : '';
+    s.language = s.cfg.language ? languageContext(skill, s.cfg) : '';
+    s.promoted = '';
     const notice = skillNotice(skill, s.cfg.language);
     if (notice) $.ui.log(notice);
     // An auto-compaction window or percentage the user set wins over Creole's, as does a settings
@@ -698,7 +710,7 @@ export const register = (on, options = {}) => {
       ...result,
       sections: [
         ...result.sections.filter((x) => x.id !== 'creole:language'),
-        { id: 'creole:language', text: s.language, scope: 'session' },
+        { id: 'creole:language', text: s.promoted || s.language, scope: 'session' },
       ],
     };
   });
@@ -725,7 +737,9 @@ export const register = (on, options = {}) => {
     const result = await next(e);
     if (e.origin?.kind !== 'hook' || e.origin.event !== 'SessionStart' || typeof result.text !== 'string')
       return result;
-    const text = (s.language ? result.text.replaceAll(s.language, '') : result.text).replace(PROJECT_BLOCK, '');
+    let text = s.language ? result.text.replaceAll(s.language, '') : result.text;
+    if (s.promoted) text = text.replaceAll(s.promoted, '');
+    text = text.replace(PROJECT_BLOCK, '');
     return text === result.text ? result : { text: text.trim() || null };
   });
 
@@ -783,6 +797,7 @@ export const register = (on, options = {}) => {
   // An unknown count (no response yet) is no measurement: it neither sets the base nor re-arms.
   on('session.measure', async ($, e, next) => {
     const { tokens } = e.context;
+    activateLanguage(s, tokens);
     const { floor, armed } = s;
     rebase(s, e.context.window, await $.session.model().catch(() => null));
     if (e.changed.includes('context')) s.sinceCompact++;
@@ -800,6 +815,7 @@ export const register = (on, options = {}) => {
     }
     if (e.reason !== 'answer' || !s.autoCompact) return result;
     const { context, rateLimits } = await $.session.usage();
+    activateLanguage(s, context.tokens);
     rebase(s, context.window, null);
     const limit = limitOf(s);
     // Claude Code's debug log redacts numbers under keys that mention tokens, hence the short keys.

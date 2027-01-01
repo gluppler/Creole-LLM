@@ -121,6 +121,48 @@ test('module: appends the Creole language to every system prompt as its own sess
   assert.equal(await off.fire('prompt.compose', { traits: [] }, async () => engine), engine);
 });
 
+test('module: default prompt and restore match 336fd06, with the synced rules as the language body', async () => {
+  const { fire } = setup({ replies: [answer(GRAPH)] });
+  assert.deepEqual(await fire('session.start', {}), { next: {} });
+  const text = readFileSync(join(ROOT, 'AGENTS.md'), 'utf8').trim().replace(/^# Creole/, '# Creole language');
+  const prompt = await fire('prompt.compose', {}, async () => ({ sections: [] }));
+  assert.deepEqual(prompt.sections, [{ id: 'creole:language', text, scope: 'session' }]);
+  const e = { text: 'Port the CLI to Rust', origin: { kind: 'composer' } };
+  assert.deepEqual(await fire('prompt.submit', e), { next: e });
+  const restored = await fire('session.compact', { trigger: 'manual', messages: [msg('user', e.text)] });
+  assert.equal(restored.messages[0].text, `CREOLE: the conversation so far was compacted into a record of it: the user's messages, complete and in order with credentials removed, then the session graph. Continue the current work from it without asking the user to repeat anything; later user instructions and newer state take precedence.
+
+The user's messages so far, oldest first:
+
+<user-message>
+Port the CLI to Rust
+</user-message>
+
+${GRAPH}`);
+});
+
+test('module: only auto switches from compact to full at the threshold and stays full', async () => {
+  const full = languageContext(MECHANISM_SKILL);
+  for (const tier of ['compact', 'auto']) {
+    const { fire } = setup({ env: { CREOLE_LANGUAGE_TIER: tier, CREOLE_ACTIVATE_TOKENS: '10000' } });
+    const compose = async () => (await fire('prompt.compose', {}, async () => ({ sections: [] }))).sections[0].text;
+    const measure = (tokens) => fire('session.measure', { context: { tokens, window: 200000 }, changed: ['context'] });
+    await fire('session.start', {});
+    const initial = await compose();
+    assert.ok(initial.length >= 900 && initial.length <= 1250 && initial.length <= full.length * 0.36);
+    await measure(9999);
+    assert.equal(await compose(), initial);
+    await measure(10000);
+    const active = tier === 'auto' ? full : initial;
+    assert.equal(await compose(), active);
+    await measure(500);
+    assert.equal(await compose(), active);
+    const hook = { origin: { kind: 'hook', event: 'SessionStart' } };
+    const result = await fire('prompt.attachment', hook, async () => ({ text: `${initial}\nother plugin\n${active}` }));
+    assert.deepEqual(result, { text: 'other plugin' });
+  }
+});
+
 test('module: removes the language the SessionStart command hook added before the module ran, and only that', async () => {
   const { fire } = setup();
   await fire('session.start', {});

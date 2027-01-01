@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { applyUpdate, emptyGraph, extractUpdate, lock, unlock } from '../lib/creole-core.mjs';
+import { applyUpdate, emptyGraph, extractUpdate, languageContext, lock, readSkill, unlock } from '../lib/creole-core.mjs';
 import { handle } from '../lib/creole-hooks.mjs';
 
 test('hooks: pending checkpoints do not retrigger when token usage oscillates within the turn', (t) => {
@@ -156,4 +157,69 @@ test('hooks: Codex compatibility aliases do not cause warning messages', (t) => 
   const graph = '<!-- creole graph v2 · pass 1 · 2026-10-11T00:00:00Z · 0 tokens -->\nT: Build export\nL: Read source';
   assert.equal(handle({ session_id: 'session', hook_event_name: 'Stop', last_assistant_message: graph },
     { PLUGIN_DATA: dir, CLAUDE_PLUGIN_DATA: dir }), null);
+});
+
+const graph = '<!-- creole graph v2 · pass 1 · 2026-10-11T00:00:00Z · 0 tokens -->\nT: Audit files\nC1: "Do not edit a.js"\nC2: "Leave b.js alone"\nL: Read source';
+const prompt = 'Do not edit a.js. Leave b.js alone. ' + 'Review other files. '.repeat(100);
+
+function session(t, host, flags = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'creole-language-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { ...(host === 'codex' ? { PLUGIN_DATA: dir } : { CLAUDE_PLUGIN_DATA: dir }),
+    ...(host === 'cursor' && { CURSOR_VERSION: '1' }), CREOLE_WIKI: 'off', ...flags };
+  const call = (hook_event_name, fields) => handle({ session_id: 's', hook_event_name, ...fields }, env);
+  return { dir, call };
+}
+
+function sample(t, host, flags) {
+  const { call } = session(t, host, flags);
+  return [call('SessionStart', { source: 'startup' }), call('UserPromptSubmit', { prompt }),
+    call('Stop', { last_assistant_message: graph }), call('SessionStart', { source: 'compact' })];
+}
+
+test('command hooks preserve 336fd06 startup, prompt, stop and restore around the canonical language section', t => {
+  const language = JSON.stringify(languageContext(readSkill())).slice(1, -1);
+  for (const [host, digest] of Object.entries({
+    codex: '6da02e7cde025025f62ff7ff0d568d949cf1000b9a7a5f4b4d292f0c797287f7',
+    claude: '8851b6488a01042fa2e4cf1ed4f1a8c6c1ce84c59198bea80f226495f53b9523',
+    cursor: '885b59b18038526b5298ce76eb779ead3ef040eba7f18976fc14a8c46d7ad3af',
+    qoder: '8851b6488a01042fa2e4cf1ed4f1a8c6c1ce84c59198bea80f226495f53b9523',
+  })) {
+    const output = sample(t, host);
+    assert.deepEqual(sample(t, host, { CREOLE_LANGUAGE_TIER: 'full', CREOLE_CODEX_MODE: 'graph' }), output);
+    assert.equal(createHash('sha256').update(JSON.stringify(output).replaceAll(language, '<Language>')).digest('hex'), digest);
+  }
+});
+
+test('lean Codex restore skips replay and keeps every constraint line, without steering PreCompact', t => {
+  const restore = mode => sample(t, 'codex', { CREOLE_CODEX_MODE: mode })[3].hookSpecificOutput.additionalContext;
+  const full = restore('graph');
+  const lean = restore('lean');
+  assert.ok(full.includes(prompt));
+  assert.ok(!lean.includes('Review other files.'));
+  assert.deepEqual(lean.match(/^C\d+: .+$/gm), ['C1: "Do not edit a.js"', 'C2: "Leave b.js alone"']);
+  assert.ok(lean.endsWith(graph));
+  assert.ok(Buffer.byteLength(lean) < Buffer.byteLength(full));
+  t.diagnostic('Codex fixture restore bytes, graph ' + Buffer.byteLength(full) + ', lean ' + Buffer.byteLength(lean));
+  assert.deepEqual(sample(t, 'claude', { CREOLE_CODEX_MODE: 'lean' }), sample(t, 'claude'));
+  assert.equal(session(t, 'codex', { CREOLE_CODEX_MODE: 'lean' }).call('PreCompact'), null);
+});
+
+test('auto promotes once at the configured token count, persists across compaction and respects language off', t => {
+  const flags = { CREOLE_LANGUAGE_TIER: 'auto', CREOLE_ACTIVATE_TOKENS: '3000' };
+  const { dir, call } = session(t, 'codex', flags);
+  const start = () => call('SessionStart', { source: 'compact' }).hookSpecificOutput.additionalContext;
+  const transcript_path = join(dir, 'log.jsonl');
+  function use(tokens) {
+    writeFileSync(transcript_path, JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: tokens } } }));
+    return call('PostToolUse', { transcript_path });
+  }
+  assert.ok(start().length < 1250);
+  assert.equal(use(2999), null);
+  assert.equal(use(3000).hookSpecificOutput.additionalContext, languageContext(readSkill()));
+  assert.equal(use(3001), null);
+  assert.equal(start(), languageContext(readSkill()));
+  const off = session(t, 'codex', { ...flags, CREOLE_LANGUAGE: 'off' }).call;
+  assert.equal(off('SessionStart', { source: 'startup' }), null);
+  assert.equal(off('PostToolUse', { transcript_path }), null);
 });
