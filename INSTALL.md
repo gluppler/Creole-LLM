@@ -63,7 +63,7 @@ codex plugin marketplace remove creole-llm
 
 Codex gives the plugin's hooks their own data folder,
 `~/.codex/plugins/data/creole-creole-llm/` (under `CODEX_HOME` when set), with
-one `sessions/<thread id>/` folder per thread. Delete it by hand with Codex closed.
+one `sessions/<thread id>/` folder per thread. See [cleanup](#data-left-behind).
 
 ## Oh My Pi (omp)
 
@@ -131,17 +131,21 @@ Kimi's own instructions.
 
 ## OpenCode
 
-**Tier: mock-tested.** Add the npm package to `opencode.json` (OpenCode installs it):
+**Tier: mock-tested.** In [OpenCode V2](https://opencode.ai/docs/build/plugins/migrate-v1/),
+set `plugins` in `opencode.json` to the directory containing the entrypoint.
 
 ```json
-{ "plugin": ["creole-llm"] }
+{ "plugins": ["/path/to/Creole-LLM/.opencode/plugins/creole"] }
 ```
 
-From a clone instead: `{ "plugin": ["/path/to/Creole-LLM/.opencode/plugins/creole.mjs"] }`.
+For older V1 releases, use `{ "plugin": ["creole-llm"] }` or
+`{ "plugin": ["/path/to/Creole-LLM/.opencode/plugins/creole.mjs"] }`.
 
-It adds Creole's rules to every turn's system prompt and registers the skill. For
-the command, copy `.opencode/command/creole.md` into `.opencode/command/`. Uninstall:
-remove the entry.
+Both add the language to the system prompt. V2 uses
+[`ctx.skill.transform`](https://opencode.ai/docs/build/plugins/server/) to register the skill.
+If the host lacks this API, copy `skills/creole/` into `.opencode/skills/`.
+For the command, copy `.opencode/command/creole.md` into `.opencode/command/`.
+OpenCode handles its own compaction. To uninstall, remove the entry and any copies.
 
 ## GitHub Copilot CLI
 
@@ -168,13 +172,26 @@ Uninstall: `devin plugins remove creole`.
 
 ## Grok Build
 
-**Tier: instruction.**
+**Tier: mock-tested** for the hook command and data path. Review the plugin before
+trusting it. The [Grok plugin guide](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/09-plugins.md#install-and-use-a-plugin)
+supports a direct install from GitHub.
 
 ```sh
 grok plugin install gluppler/Creole-LLM --trust
 ```
 
-Then enable it in `/plugins`. Uninstall: `grok plugin uninstall creole`.
+Enable it in `/plugins`. To try a local checkout, run
+`grok --plugin-dir /path/to/Creole-LLM`. The hooks recognize
+[`GROK_PLUGIN_ROOT` and `GROK_PLUGIN_DATA`](https://docs.grok.com/build/features/skills-plugins-marketplaces).
+To uninstall, run `grok plugin uninstall creole`.
+
+## Antigravity
+
+**Tier: instruction.** Use `AGENTS.md` in the project root or copy
+[`.agents/rules/creole.md`](.agents/rules/creole.md) to the same path in the project.
+Keep the [rule frontmatter](https://antigravity.google/docs/rules/) including
+`trigger: always_on`. Preserve any existing project instructions. Remove the
+added rule to uninstall. This route supplies instructions only.
 
 ## Cursor plugin and Qoder plugin
 
@@ -201,15 +218,14 @@ the project. This installs the skill only: for the always-on rules, also add
 ## Any other agent
 
 **Tier: instruction.** Agents that read `AGENTS.md` from the project (Amp, Zed,
-Jules, Goose, Junie, Factory Droid, Antigravity, the Codex IDE extension and others)
+Jules, Goose, Junie, Factory Droid, the Codex IDE extension and others)
 get Creole's rules from this repository's [`AGENTS.md`](AGENTS.md): copy it into your
 project root. Agents that read skills: copy `skills/creole/` into their skills
 folder. Uninstall: delete the copied file or folder.
 
 ## Update to a new release
 
-Releases are tagged on GitHub (`v1.0.3` and later) and published to npm as
-`creole-llm`. `claude plugin list` (or your agent's list command) shows the
+GitHub releases use `vX.Y.Z` tags. The npm package `creole-llm` is published separately. `claude plugin list` (or your agent's list command) shows the
 version you have. Start a new session after updating: a running session keeps the
 rules it started with.
 
@@ -232,10 +248,24 @@ restored nor overwritten, and goes after 30 days untouched.
 | Data | Where | Removed by uninstall |
 |---|---|---|
 | Session records (Claude Code) | `user:<session id>` entries in the plugin's file under `~/.claude/plugins/store/` | Unverified; delete by hand with Claude Code closed |
-| Session records (command hooks: Codex, Cursor, Qoder) | `sessions/<session id>/` under `CLAUDE_PLUGIN_DATA`, then `PLUGIN_DATA`, else `~/.creole` (Codex: its plugin data folder above) | No; delete by hand with the agent closed |
+| Session records (command hooks including Codex, Cursor, Grok and Qoder) | `sessions/<session id>/` under `CLAUDE_PLUGIN_DATA`, then `PLUGIN_DATA`, then `GROK_PLUGIN_DATA`, else `~/.creole` (Codex: its plugin data folder above) | No. Use the cleanup command below with the agent closed |
 | Copilot CLI, OpenCode, rules-file agents | Nothing: Creole only adds its rules | Nothing to remove |
-| Memory-file backups from `/creole compress` | `backups/` under the agent shell's `CLAUDE_PLUGIN_DATA`, then `PLUGIN_DATA`, else `~/.creole` (the script prints the path) | No; Creole never removes them |
+| Memory-file backups from `/creole compress` | `backups/` under the agent shell's `CLAUDE_PLUGIN_DATA`, then `PLUGIN_DATA`, then `GROK_PLUGIN_DATA`, else `~/.creole` (the script prints the path) | No; Creole never removes them |
 | Host transcripts and provider logs | The host's and the provider's own stores | No; outside Creole |
+
+The `creole` command ships with the npm package. In a checkout use
+`node scripts/creole-cli.mjs` in its place. Use the same data folder as the agent.
+For Codex, set `PLUGIN_DATA` to the plugin data folder above if your shell lacks it.
+
+```sh
+creole status
+creole clean
+```
+
+Both commands leave files in place. Close the agent and check the displayed path.
+Running `creole clean --confirm` permanently deletes recognized command-hook sessions.
+Backups, host stores and the capped 64 KiB diagnostic file `errors.jsonl` stay in
+place. The diagnostic file contains event names, times and error categories.
 
 A session's record is removed at a later session start once it has gone 30 days
 untouched, whether the session ended normally or was killed. Credential redaction is

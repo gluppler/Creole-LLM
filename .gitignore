@@ -91,3 +91,4 @@ secrets*
 !/tests/failure-fallback.test.mjs
 !/tests/multi-agent.test.mjs
 !/tests/verify-script.test.mjs
+!/tests/cli-and-charts.test.mjs

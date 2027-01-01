@@ -12,6 +12,9 @@
   "bugs": "https://github.com/gluppler/Creole-LLM/issues",
   "type": "module",
   "main": "./.opencode/plugins/creole.mjs",
+  "bin": {
+    "creole": "./scripts/creole-cli.mjs"
+  },
   "keywords": [
     "pi-package",
     "claude-code",
@@ -50,6 +53,7 @@
     "lib/",
     "plugin.json",
     "scripts/sync-rules.mjs",
+    "scripts/creole-cli.mjs",
     "skills/"
   ],
   "scripts": {

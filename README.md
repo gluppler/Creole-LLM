@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <em>Fewer tokens. Same work. The agent keeps what matters when the context fills up.</em>
+  <em>A compact working language and a session graph for coding agents.</em>
 </p>
 
 <p align="center">
@@ -16,8 +16,8 @@
 </p>
 
 <p align="center">
-  <strong>20% to 45% lower cost than plain Claude Code</strong><br>
-  <sub>Mean over three scripted tasks, at lowest, default and max effort on Haiku 4.5, Sonnet 5.5 and Opus 5.5. One session per task and setting; all 27 Creole sessions passed their task. Claude Code 2.1.309. On Codex, Creole used more tokens than plain Codex in 7 of 9 sessions. <a href="#numbers">Details</a>.</sub>
+  <strong>Observed on Claude Code 2.1.309: 20% to 45% lower mean cost than plain Claude Code</strong><br>
+  <sub>Mean over three scripted tasks, at lowest, default and max effort on Haiku 4.5, Sonnet 5.5 and Opus 5.5. One run per task, setting and arm. All 27 Creole sessions passed. The original report estimates about a quarter variation between sessions. On Codex, Creole used more tokens than plain Codex in 7 of 9 sessions. <a href="#numbers">Data and limits</a>. The badge includes <a href="#support">rules-only hosts</a>.</sub>
 </p>
 
 ---
@@ -38,7 +38,7 @@ Other agents:
 | GitHub Copilot CLI | `copilot plugin marketplace add gluppler/Creole-LLM`, then `copilot plugin install creole@creole-llm` |
 | Devin CLI | `devin plugins install gluppler/Creole-LLM` |
 | Grok Build | `grok plugin install gluppler/Creole-LLM --trust` |
-| OpenCode | add `"creole-llm"` to `plugin` in `opencode.json` |
+| OpenCode | V2 uses `plugins`, V1 uses `plugin` ([setup](INSTALL.md#opencode)) |
 | npm (any tool that installs packages) | `npm install creole-llm` |
 | Codex, Cursor, Qoder, omp, pi | install from a clone: [INSTALL.md](INSTALL.md) |
 | Any agent with skills | `npx skills add gluppler/Creole-LLM` |
@@ -51,9 +51,9 @@ Every agent, updating, uninstalling and the data Creole leaves behind: [INSTALL.
 
 ## What it does
 
-creole-llm is a plugin that makes a coding agent cheaper on long sessions without
-forgetting the task, by teaching it Creole, a compact working language. No training,
-no GPU, no second model.
+Creole helps coding agents carry the task and its constraints across context
+compactions. It needs no training, GPU or second model. Savings depend on the task
+and whether the host can replace its history.
 
 1. **A compact working language.** The agent thinks, plans and replies in plain English
    words in the shape of code: one fact per line, no filler, every number and error kept.
@@ -64,7 +64,7 @@ no GPU, no second model.
    what they learn back into it, so the main agent and its subagents share one wiki.
 4. **Works beside other plugins.** Another plugin's rules win for what they prescribe,
    and after each compaction the agent is told to reload the skills it had invoked.
-5. **Runs on 20+ agents.** Compaction on Claude Code, Codex, Cursor, Qoder, omp and pi;
+5. **Host support varies.** Compaction on Claude Code, Codex, Cursor, Qoder, omp and pi;
    the rules every turn on OpenCode and at session start on Copilot CLI; and the rules
    file on every agent that reads `AGENTS.md` or a rules folder.
 
@@ -110,6 +110,16 @@ Full text in [SKILL.md](skills/creole/SKILL.md).
 7. Another skill or plugin in force wins for what it prescribes.
 
 ## Numbers
+
+The tables and original charts reproduce the [v2.0.0 report](https://github.com/gluppler/Creole-LLM/blob/v2.0.0/README.md#numbers).
+Each cost or token observation below has **one run per task, model, effort and arm**.
+The native arm uses the same host without a plugin. The bug-fix means combine two
+tasks and the subagent rows cover one. The other plugin columns are comparisons
+on the named tasks. The original raw runs are unavailable here. There are no
+replicate-based confidence intervals for these observations.
+
+The [local harness](benchmarks/run.mjs) runs separate fixtures. Its mock mode tests
+pairing and grading. Neither shorter text nor mock counters establish session savings.
 
 ### Claude Code
 
@@ -176,8 +186,9 @@ plugin better):
 | Caveman | output tokens | 5 / 0 / 4 | 9 / 0 / 0 |
 | llm-wiki | subagent session passing its task and hard rules | 1 / 8 / 0 | 9 / 0 / 0 |
 
-- Cheaper than plain Claude Code at all nine settings over the three tasks, but not on
-  every task: the short fix cost more at six of them.
+- Across the three tasks the mean cost was lower than plain Claude Code at all nine
+  settings. The 6/9 short-fix cost regressions are README-reported. The table
+  combines the short fix with the review, so the two costs cannot be separated.
 - All 27 Creole sessions passed their task and broke no hard rule. Ponytail failed one of
   its own tasks (Haiku 4.5, default: no file written, which also lowers its line count there).
 - Ponytail writes less code on its own tasks at every setting, often half of Creole's,
@@ -189,7 +200,7 @@ plugin better):
   i-have-adhd's 81.
 - Creole's bug-fix and subagent sessions are from a later run than the other arms (same
   tasks, sandboxes and Claude Code version). One session per cell, so these are observations, not verdicts;
-  single sessions vary by about a quarter, which is more than some of these gaps.
+  the reported variation of about a quarter exceeds some of these gaps. The original report gives no replicate count for that estimate.
 - Not tested: Fable 5.1, which needs usage credits. Not shown: lower cost on every kind
   of task, public benchmark scores, or five hours of maximum-effort work.
 
@@ -287,13 +298,16 @@ plugin better):
 | Windsurf, Cline, Kiro | their rules folders | instruction |
 | GitHub Copilot | `.github/copilot-instructions.md` | instruction |
 | Gemini CLI, Qwen Code, Kimi Code | `AGENTS.md` as context, `.kimi-plugin/` | instruction |
-| OpenCode | server plugin (`.opencode/plugins/creole.mjs`) | mock-tested |
+| OpenCode | server plugin (V2 directory or V1 module) | mock-tested |
 | Cursor, Qoder | plugins with Creole's hooks (or a rules file) | mock-tested |
 | GitHub Copilot CLI | plugin, rules at session start | mock-tested |
-| Devin CLI, Grok Build | their plugin installers | instruction |
+| Grok Build | plugin root and session data via command hooks | mock-tested |
+| Antigravity | `AGENTS.md` or the always-on rule | instruction |
+| Devin CLI | plugin installer | instruction |
 | Amp, Zed, Jules, Goose, Junie and any agent that reads `AGENTS.md` | `AGENTS.md` | instruction |
 
-Tiers are defined in [INSTALL.md](INSTALL.md).
+[INSTALL.md](INSTALL.md) defines the tiers. Live results refer to the named versions
+in the [original report](#numbers). New settings and adapters have offline tests only.
 
 ## Settings
 
@@ -303,7 +317,12 @@ Tiers are defined in [INSTALL.md](INSTALL.md).
 | `CREOLE_THRESHOLD_PERCENT` | 60; never let the context pass this share of the window first |
 | `CREOLE_CONTEXT_WINDOW_TOKENS` | For routes without a host-reported window |
 | `CREOLE_MAX_WORDS` | 250; the graph's target, soft after one correction |
-| `CREOLE_LANGUAGE` | On; `off` removes the language and its work and reply rules |
+| `CREOLE_LANGUAGE` | On. `off` removes the language and its work and reply rules |
+| `CREOLE_LANGUAGE_TIER` | `full` by default. Command hooks and the module also accept `compact` or `auto` |
+| `CREOLE_ACTIVATE_TOKENS` | `auto` starts compact and loads the full rules at 20000 tokens by default |
+| `CREOLE_CODEX_MODE` | `graph` by default. `lean` skips redundant user replay alongside the host summary when the record is complete |
+| `CREOLE_WRITE_GUARD` | Off. `on` warns when a file request ends in a long code block without an observed edit |
+| `CREOLE_FALLBACK` | Off. `on` stops graph requests for the session after two consecutive rejections or two consecutive degraded restores |
 | `CREOLE_WIKI` | On; `off` stops the session wiki and the codebase map, and deletes nothing |
 | `CREOLE_AUTO_COMPACT=0` | Stops the compactions the omp extension starts |
 | `CREOLE_CHECKPOINT` | `graph`; `natural` and `proposal` exist for comparison experiments only |
@@ -321,9 +340,10 @@ Where they live and how to delete them: [INSTALL.md](INSTALL.md#data-left-behind
 
 **Access.** No dependencies, no install scripts, no network. Creole reads the host's
 plugin folder and data folder variables (`CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`,
-`PLUGIN_ROOT`, `PLUGIN_DATA`, `COPILOT_PLUGIN_DATA`, `CURSOR_VERSION`, Claude Code's
+`PLUGIN_ROOT`, `PLUGIN_DATA`, `GROK_PLUGIN_ROOT`, `GROK_PLUGIN_DATA`,
+`COPILOT_PLUGIN_DATA`, `CURSOR_VERSION`, Claude Code's
 `CLAUDE_PLUGIN_OPTION_*` settings) and its own `CREOLE_*` settings, and no other
-environment variable. It reads the host's session log for token use, its skill file,
+environment variable. It reads the host's session log for token use and grounding, its skill file,
 and, for the codebase map, the first 64 KiB of the project's source files and
 `git ls-files` (run with fsmonitor off; `CREOLE_WIKI=off` turns the map off). It writes
 only in its data folder, and `/creole compress` rewrites only the file you name.
@@ -331,12 +351,15 @@ only in its data folder, and `/creole compress` rewrites only the file you name.
 ## Limits
 
 - Compaction is lossy: the agent may re-read what the graph left out.
-- A graph is refused when a constraint is not the user's words or a code name, path or
-  quoted error is not in the conversation (on Claude Code's module; elsewhere,
-  constraints only). Its other wording is a model's and is not checked.
-- An edit to a file the user said to leave alone is refused (Claude Code's module only;
-  a clause it can't read, or a change made through a shell command, gets through).
-- The language section (about 3,500 characters) rides on every request.
+- Constraint quotes are checked against recorded user messages when available.
+  Claude's module and command hooks with readable transcripts check literal paths,
+  code spans and quoted errors. The command reader uses the last 3 MiB of the log,
+  the previous graph and saved prompts. Older evidence or unfamiliar formats can
+  cause false rejections. Paraphrases can still be wrong.
+- Claude's module and the Codex edit hook can block direct edits to held files.
+  Shell commands and unrecognized instructions can bypass this check.
+- The full language section adds about 3,500 characters per request when active
+  (see the [skill](skills/creole/SKILL.md) and [size test](tests/core-efficiency.test.mjs)).
 - On Codex and the other command-hook hosts, Creole cannot shrink the context; it adds the
   graph and restores it after the host's own compaction. On Codex this cost more tokens
   than no plugin in 7 of 9 measured sessions.
@@ -350,8 +373,13 @@ only in its data folder, and `/creole compress` rewrites only the file you name.
 ## Development
 
 ```sh
-npm test
+npm run verify
 ```
+
+This runs offline. For a local benchmark file, run
+`node scripts/render-charts.mjs <file.jsonl> > comparison.svg` to plot paired
+token differences from native with 95% bootstrap intervals. Keep these charts
+separate from the published observations above.
 
 Node 22.18 or later. Start at [CONTRIBUTING.md](CONTRIBUTING.md). The rules files for
 other agents are written from the skill: after editing `skills/creole/SKILL.md`, run
