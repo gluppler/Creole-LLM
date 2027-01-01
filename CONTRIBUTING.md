@@ -57,3 +57,32 @@ A real run starts from the committed HEAD on a new branch. Inspect the printed
 worktree, diff and verification report. A successful agent exit alone does not
 show that a requested file was written. The driver leaves the worktree for review
 and never pushes, opens pull requests, merges or publishes. It refuses to run in CI.
+
+## Run a bounded improvement
+
+Start with a dry run. A comma-separated list runs independent candidates in
+parallel from the same HEAD. Each agent has a separate branch and worktree.
+
+```sh
+npm run improve -- --agent codex,grok --prompt /path/to/goal.md --dry-run
+```
+
+Removing `--dry-run` starts real coding agents. It can consume model quota.
+Each gets at most two attempts. Only a failed candidate receives a repair request
+with bounded, redacted verifier output. An agent error, repeated patch, no runtime
+change, unexpected commit or edit to an existing test, benchmark or release check
+stops that candidate. Add a new regression test and its exact allowlist line if needed.
+The one-shot local loop above remains available for deliberate changes to the checks.
+
+Without measurement, a passing draft exits **2** (pending). To evaluate a candidate,
+first follow [the benchmark setup](docs/BENCHMARKS.md). Adding `--measure opencode`
+or another configured benchmark host runs live native and Creole sessions only
+after offline verification. It can spend up to **48 benchmark sessions per
+worktree** over two attempts. Missing telemetry or failed task checks stop the run
+immediately. A pair below either savings threshold can trigger one repair with
+a fresh comparison. Exit **0** requires every candidate to meet both thresholds,
+except in a dry run. Exit **1** means at least one candidate failed.
+
+Reports stay under each worktree's `benchmarks/results/`. Review the candidate
+and [attest its measurements](docs/BENCHMARKS.md#attest-and-verify) before release.
+Never expose a signing key to an agent.

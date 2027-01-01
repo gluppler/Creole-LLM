@@ -98,3 +98,4 @@ secrets*
 !/.gitattributes
 !/tests/repo-structure.test.mjs
 !/tests/savings.test.mjs
+!/tests/improve.test.mjs

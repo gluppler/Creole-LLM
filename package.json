@@ -59,7 +59,8 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "verify": "node scripts/verify.mjs",
-    "savings": "node scripts/savings.mjs"
+    "savings": "node scripts/savings.mjs",
+    "improve": "node scripts/improve.mjs"
   },
   "omp": {
     "extensions": [

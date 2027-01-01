@@ -6,12 +6,12 @@ import { delimiter, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const root = resolve(import.meta.dirname, '..');
-const env = { GIT_ALLOW_PROTOCOL: '', GIT_TERMINAL_PROMPT: '0' };
+export const env = { GIT_ALLOW_PROTOCOL: '', GIT_TERMINAL_PROMPT: '0' };
 for (const key of ['PATH', 'HOME', 'TMPDIR', 'USER', 'LANG']) {
   if (process.env[key]) env[key] = process.env[key];
 }
 
-function agentEnv(agent) {
+export function agentEnv(agent) {
   const secrets = { codex: ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME'], grok: ['XAI_API_KEY'],
     agy: ['GEMINI_API_KEY'], opencode: ['OPENCODE_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY'] };
   const selected = { ...env };
@@ -21,7 +21,7 @@ function agentEnv(agent) {
   return selected;
 }
 
-function executable(name) {
+export function executable(name) {
   const dirs = name.includes('/') ? [root] : (env.PATH ?? '').split(delimiter);
   for (const dir of dirs) {
     const path = resolve(dir, name);
@@ -32,7 +32,7 @@ function executable(name) {
   }
 }
 
-function diffStat(cwd, base) {
+export function diffStat(cwd, base) {
   // Include untracked files without changing the agent's index.
   const dir = mkdtempSync(join(tmpdir(), 'creole-index-'));
   const options = { cwd, env: { ...env, GIT_INDEX_FILE: join(dir, 'index') }, stdio: 'inherit' };
@@ -54,12 +54,7 @@ function run(binary, args, options) {
   }
 }
 
-function main() {
-  if (process.env.CI !== undefined) throw new Error('Refusing to run local-loop in CI');
-  const { values: args } = parseArgs({ options: {
-    agent: { type: 'string' }, prompt: { type: 'string' }, 'dry-run': { type: 'boolean' },
-  } });
-  if (!args.agent || !args.prompt) throw new Error('Expected --agent NAME --prompt FILE [--dry-run]');
+export function plan(args) {
   const agents = JSON.parse(readFileSync(join(import.meta.dirname, 'local-loop.agents.json'), 'utf8'));
   const command = agents?.[args.agent];
   if (!Array.isArray(command) || !command.every(s => typeof s === 'string' && !s.includes('\0')) ||
@@ -76,24 +71,36 @@ function main() {
   console.log('Verify: npm run verify');
   const [name, ...argv] = command;
   const binary = executable(name);
-  if (!binary) {
-    console.error('Missing executable:', name);
-    if (!args['dry-run']) process.exitCode = 1;
-    return;
-  }
-  if (args['dry-run']) return;
+  if (!binary && !args['dry-run']) throw new Error('Missing executable: ' + name);
+  if (!binary) console.error('Missing executable:', name);
+  return { agent: args.agent, cwd, branch, binary, prompt, argv: text => argv.map(s => s === '{prompt}' ? text : s) };
+}
+
+export function openWorktree({ cwd, branch }) {
   const base = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, env, encoding: 'utf8' }).trim();
   execFileSync('git', ['worktree', 'add', '-b', branch, cwd, base], { cwd: root, env, stdio: 'inherit' });
-  const options = { cwd, env, stdio: 'inherit' };
+  return base;
+}
+
+function main() {
+  if (process.env.CI !== undefined) throw new Error('Refusing to run local-loop in CI');
+  const { values: args } = parseArgs({ options: {
+    agent: { type: 'string' }, prompt: { type: 'string' }, 'dry-run': { type: 'boolean' },
+  } });
+  if (!args.agent || !args.prompt) throw new Error('Expected --agent NAME --prompt FILE [--dry-run]');
+  const job = plan(args);
+  if (args['dry-run']) return;
+  const base = openWorktree(job);
+  const options = { cwd: job.cwd, env, stdio: 'inherit' };
   try {
-    run(binary, argv.map(s => s === '{prompt}' ? prompt : s), { ...options, env: agentEnv(args.agent) });
+    run(job.binary, job.argv(job.prompt), { ...options, env: agentEnv(args.agent) });
     run('npm', ['run', 'verify'], options);
   } finally {
-    diffStat(cwd, base);
+    diffStat(job.cwd, base);
   }
 }
 
-try {
+if (import.meta.main) try {
   main();
 } catch (error) {
   console.error(error.status ? 'Command exited with status ' + error.status : error.message);

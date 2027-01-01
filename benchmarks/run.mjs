@@ -57,9 +57,9 @@ function select(list, choices) {
   return items;
 }
 
-function plan() {
+function plan(argv) {
   const string = { type: 'string' };
-  const { values: args } = parseArgs({ options: {
+  const { values: args } = parseArgs({ args: argv, options: {
     agent: string, arms: string, tasks: string, runs: string, seed: string, out: string, 'dry-run': { type: 'boolean' },
   }, allowNegative: false });
   const agent = args.agent ?? 'mock';
@@ -111,8 +111,8 @@ async function execute(row) {
   }
 }
 
-async function main() {
-  const { rows, out, dry } = plan();
+export async function runBenchmark(argv, observe) {
+  const { rows, out, dry } = plan(argv);
   if (dry) {
     for (const row of rows) console.log(JSON.stringify(row));
     return;
@@ -134,6 +134,7 @@ async function main() {
         throw error;
       }
       writeFileSync(fd, JSON.stringify(result) + '\n');
+      observe?.(result);
       if (result.task_pass === 0) process.exitCode = 1;
     }
   } finally {
@@ -143,7 +144,7 @@ async function main() {
   console.log(rows.length + ' records in ' + file);
 }
 
-if (import.meta.main) main().catch(error => {
+if (import.meta.main) runBenchmark(process.argv.slice(2)).catch(error => {
   console.error(error.message);
   process.exitCode = 1;
 });

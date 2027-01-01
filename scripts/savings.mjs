@@ -3,7 +3,7 @@ import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { catalog, hostClass, settings } from '../benchmarks/run.mjs';
+import { catalog, hostClass, runBenchmark, settings } from '../benchmarks/run.mjs';
 import { evidence, sourceHash } from '../benchmarks/source.mjs';
 import { readRows } from '../benchmarks/stats.mjs';
 
@@ -23,7 +23,7 @@ function withinBudget(candidate, native) {
   return 20n * a * 10n ** BigInt(Math.max(0, y - x)) <= b * 10n ** BigInt(Math.max(0, x - y));
 }
 
-export function checkSavings(rows, candidate) {
+function inspect(rows, candidate, complete) {
   if (!Array.isArray(rows) || !rows.length || !digest(candidate)) throw new Error('Missing live measurements');
   const { agent, model, seed } = rows[0];
   if (!['codex', 'opencode', 'grok', 'agy', 'claude'].includes(agent) ||
@@ -55,18 +55,25 @@ export function checkSavings(rows, candidate) {
     pairs.set(id, pair);
   }
   const runs = pairs.size / tasks.length;
-  if (!Number.isInteger(runs) || runs < 3) throw new Error('At least three matched runs per task required');
+  if (complete) {
+    if (!Number.isInteger(runs) || runs < 3) throw new Error('At least three matched runs per task required');
+    for (const task of tasks) for (let run = 1; run <= runs; run++) {
+      const id = task + '/' + run;
+      const pair = pairs.get(id);
+      if (!pair?.native || !pair.creole) throw new Error('Missing pair ' + id);
+    }
+  }
   const failures = [];
-  for (const task of tasks) for (let run = 1; run <= runs; run++) {
-    const id = task + '/' + run;
-    const { native, creole } = pairs.get(id) ?? {};
-    if (!native || !creole) throw new Error('Missing pair ' + id);
+  for (const [id, { native, creole }] of pairs) {
+    if (!native || !creole) continue;
     if (BigInt(creole.total_tokens) * 20n > BigInt(native.total_tokens)) failures.push(id + ' tokens');
     if (!withinBudget(creole.cost_usd, native.cost_usd)) failures.push(id + ' cost');
   }
   if (failures.length) throw new Error('Below 95% savings: ' + failures.join(', '));
   return pairs.size;
 }
+
+export const checkSavings = (rows, candidate) => inspect(rows, candidate, true);
 
 const payload = rows => Buffer.from(JSON.stringify({ schema: 'creole-live-1', rows }));
 
@@ -86,9 +93,21 @@ export function requireEvidence(dir = root, key = process.env.CREOLE_BENCHMARK_P
   return verifyEvidence(JSON.parse(readFileSync(path, 'utf8')), key, sourceHash(dir));
 }
 
-function main(args) {
+async function main(args) {
   if (!args.length) return requireEvidence();
   const [flag, file, privateFile] = args;
+  if (flag === '--measure' && args.length === 3 && !('CI' in process.env)) {
+    const [, host, out] = args;
+    if (!['codex', 'grok', 'opencode', 'agy'].includes(host)) throw new Error('Expected a live benchmark host');
+    if (host === 'grok' && process.env.CREOLE_BENCH_ADAPTER !== 'hooks') throw new Error('Confirm the Grok adapter before measuring');
+    if (host === 'codex' && !process.env.CREOLE_BENCH_CODEX_HOME) throw new Error('Missing CREOLE_BENCH_CODEX_HOME');
+    const batch = [], candidate = sourceHash();
+    await runBenchmark(['--agent', host, '--arms', 'native,creole', '--tasks', 'all', '--runs', '3', '--seed', '42', '--out', out], row => {
+      batch.push(row);
+      inspect(batch, candidate, false); // stop spending at the first invalid row or failed pair
+    });
+    return checkSavings(batch, candidate);
+  }
   if ('CI' in process.env || !((flag === '--check' && args.length === 2) || (flag === '--sign' && args.length === 3)))
     throw new Error('Local only: savings.mjs --check FILE or --sign FILE PRIVATE_KEY');
   const fields = ['source', 'candidate', 'agent', 'model', 'observed_model', 'host_class', 'plain_compact_form', 'effective_env',
@@ -113,7 +132,7 @@ function main(args) {
 
 if (import.meta.main) {
   try {
-    const pairs = main(process.argv.slice(2));
+    const pairs = await main(process.argv.slice(2));
     console.log('PASS: ' + pairs + ' live pairs each saved at least 95% in total tokens and USD');
   } catch (error) {
     console.error('FAIL: ' + error.message);
