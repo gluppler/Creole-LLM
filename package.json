@@ -53,7 +53,8 @@
     "skills/"
   ],
   "scripts": {
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "verify": "node scripts/verify.mjs"
   },
   "omp": {
     "extensions": [

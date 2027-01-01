@@ -90,3 +90,4 @@ secrets*
 !/tests/roundtrip.test.mjs
 !/tests/failure-fallback.test.mjs
 !/tests/multi-agent.test.mjs
+!/tests/verify-script.test.mjs

@@ -25,5 +25,5 @@ jobs:
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code
 
-      - name: Run tests
-        run: npm test
+      - name: Verify Creole
+        run: npm run verify

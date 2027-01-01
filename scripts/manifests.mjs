@@ -1,0 +1,68 @@
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, join, sep } from 'node:path';
+
+function* manifests(root, dir = '') {
+  for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+    const { name } = entry;
+    const file = join(dir, name);
+    if (entry.isDirectory()) {
+      if (name !== '.git' && name !== 'node_modules') yield* manifests(root, file);
+    } else if (name === 'plugin.json' || name === 'marketplace.json' || (dir === 'hooks' && name.endsWith('.json'))) {
+      if (!entry.isFile()) throw new Error('Expected regular manifest: ' + file);
+      yield file;
+    }
+  }
+}
+
+// Read the bundled commands as data. Never execute a hook to discover its target.
+function commandPath(command) {
+  const direct = /^node "(?:CREOLE_DIR|\$\{(?:QODER|CURSOR)_PLUGIN_ROOT\}|\$PLUGIN_ROOT)\/([^"]+)"(?: \|\| exit 0)?$/.exec(command);
+  const powershell = /^if \(Get-Command node -ErrorAction SilentlyContinue\) \{ node "\$env:PLUGIN_ROOT\/([^"]+)" \}$/.exec(command);
+  if (direct || powershell) return (direct ?? powershell)[1];
+  const inline = /^node -e "const root=[\w.|]+;if\(root\)import\(require\('node:url'\).pathToFileURL\(require\('node:path'\).join\(root,'([^']+)','([^']+)'\)\).href\).catch\(\(\)=>\{\}\)"$/.exec(command);
+  if (inline) return `${inline[1]}/${inline[2]}`;
+  throw new Error(`unrecognized hook command: ${command}`);
+}
+
+export function checkManifests(root) {
+  root = realpathSync(root);
+  const read = file => JSON.parse(readFileSync(join(root, file), 'utf8'));
+  const { version } = read('package.json');
+  if (!/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(version)) throw new Error('Invalid package version');
+  function check(path, dir = root) {
+    if (!path || isAbsolute(path) || path.split(/[\\/]/).includes('..')) throw new Error(`invalid relative path: ${path}`);
+    const target = realpathSync(join(dir, path));
+    if (/\.(mjs|json|md)$/i.test(path) && !statSync(target).isFile()) throw new Error('Expected a file: ' + path);
+    if (target !== root && !target.startsWith(root + sep)) throw new Error(`path outside project: ${path}`);
+  }
+
+  for (const file of manifests(root)) {
+    try {
+      const data = read(file);
+      if (file.startsWith('hooks' + sep)) {
+        if (!Object.keys(data.hooks).length) throw new Error('No hooks');
+        for (const path of data.modules ?? []) check(path, join(root, 'hooks'));
+        for (const group of Object.values(data.hooks).flat()) {
+          if (group.hooks && !group.hooks.length) throw new Error('Empty hook group');
+          for (const hook of group.hooks ?? [group]) {
+            if ('command' in hook) check(commandPath(hook.command));
+            else {
+              check(commandPath(hook.bash));
+              check(commandPath(hook.powershell));
+            }
+          }
+        }
+      } else {
+        for (const plugin of [data, ...(data.plugins ?? [])]) {
+          if (!plugin.name) throw new Error('Missing name');
+          if ('version' in plugin && plugin.version !== version) throw new Error(`version ${plugin.version} != ${version}`);
+          for (const key of ['skills', 'rules', 'hooks', 'systemPromptPath', 'source']) {
+            if (key in plugin) check(plugin[key]?.path ?? plugin[key]);
+          }
+        }
+      }
+    } catch (error) {
+      throw new Error(`${file}: ${error.message}`);
+    }
+  }
+}
