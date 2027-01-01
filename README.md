@@ -358,7 +358,7 @@ only in its data folder, and `/creole compress` rewrites only the file you name.
   cause false rejections. Paraphrases can still be wrong.
 - Claude's module and the Codex edit hook can block direct edits to held files.
   Shell commands and unrecognized instructions can bypass this check.
-- The full language section adds about 3,500 characters per request when active
+- The full language section adds at most 3,500 characters per request when active
   (see the [skill](skills/creole/SKILL.md) and [size test](tests/core-efficiency.test.mjs)).
 - On Codex and the other command-hook hosts, Creole cannot shrink the context; it adds the
   graph and restores it after the host's own compaction. On Codex this cost more tokens

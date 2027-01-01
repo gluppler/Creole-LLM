@@ -66,6 +66,9 @@ test('SKILL.md Language: keeps meaning-bearing words, drops only filler, and its
 test('SKILL.md Language carries Ponytail\'s work rules and i-have-adhd\'s reply shape within 3,500 characters', () => {
   const rules = languageContext(SKILL);
   assert.ok(rules.length <= 3500, `${rules.length} characters`);
+  assert.match(rules, /Don't re-derive what is settled or what a tool confirmed/);
+  assert.match(rules, /First tool call: read named files together/);
+  assert.match(rules, /edit and verify on disk in one call when safe/);
   const work = ['Read the code a change touches first', 'Take the first option that fully works: no change; this codebase\'s own helper; the standard library or platform; an installed dependency; the fewest lines', 'nobody asked for', 'Never cut validation at trust boundaries, error handling that prevents data loss, security, accessibility', 'leaves one small test', 'root cause once, in the shared code', '`shortcut: <the limit>, <when to upgrade>`', 'The shortest working diff wins: leave the code around a fix as it is'];
   const replies = ['Show only what the user needs to act', 'End every turn that changed or checked anything with these lines, and nothing after them', 'Done: issues 1-24 fixed', 'Line 1: the outcome as the user sees it, in one sentence; their asked answer leads it', '`checked:` what ran and what it showed, or "not run"', '`next:` only when an action is left', 'exactly as printed', 'no expected failures, details or lists unless asked', 'skipped:', 'risk:', 'At most five items, ranked', 'No preamble, recap or closing pleasantries', 'one-line offer', 'Explain in full when asked', 'Confirm destructive actions first', 'After three failed attempts, name the assumption'];
   for (const rule of [...work, ...replies]) assert.ok(rules.includes(rule), rule);
