@@ -83,6 +83,17 @@ test('compress: a faithful rewrite keeps every protected span, whatever its line
   assert.deepEqual(lost(ORIGINAL, crlf(FAITHFUL)), []);
 });
 
+test('compress: measurements stay whole without binding nearby prose or paths', () => {
+  for (const text of ['4 MiB/s', '12.5kWh', '9.81 m/s²', '-2.5 °C', '.5 μs', '+30 kPa', '1e-3 A', '5MB/s']) {
+    const span = { kind: 'number', text };
+    assert.deepEqual(spans(text + '.'), [span]);
+    assert.deepEqual(lost(text, text.replace(/[^\d.]+$/, '')), [span]);
+  }
+  assert.deepEqual(spans('3 times and 4 as shown in docs/setup.md'), [
+    { kind: 'path', text: 'docs/setup.md' }, { kind: 'number', text: '3' }, { kind: 'number', text: '4' },
+  ]);
+});
+
 test('compress: each lost protected span is named with its kind', () => {
   for (const [kind, from, to, text] of [
     ['frontmatter', 'name: demo\n', 'name: demo2\n', '---\nname: demo\n---'],

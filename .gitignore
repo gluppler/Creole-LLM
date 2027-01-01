@@ -86,3 +86,5 @@ secrets*
 !/tests/benchmark-harness.test.mjs
 !/tests/benchmark-stats.test.mjs
 !/tests/retention-multi-compact.test.mjs
+!/experiments/language/roundtrip.mjs
+!/tests/roundtrip.test.mjs

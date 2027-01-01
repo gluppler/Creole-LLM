@@ -29,6 +29,10 @@ const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
 const NOT_SETEXT = /^\s*(?:[-*+>|#]|\d+[.)])(?:\s|$)/; // a list item, quote, table or heading line is no setext title
 const DELIMITER = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/;
 const W = String.raw`\p{L}\p{M}\p{N}_`; // a word character in any script, so a non-ASCII path is protected whole
+const VALUE = String.raw`(?<![${W}.])[-+−]?[$€£]?[vV]?(?:\d+(?:[.,:/-]\d+)*|\.\d+)(?:[Ee][-+]?\d+)?`;
+const SYMBOL = String.raw`(?:[kKMGTPEZY]iB|KB|[qryzafpnuµμmcdhkMGTPEZYRQ]?(?:m|s|g|A|K|mol|cd|Hz|N|Pa|J|Wh?|V|F|Ω|L|l|B|bps|bits?|bytes?))`;
+const UNIT = String.raw`(?:${SYMBOL}|%|‰|°[CF]?|secs?|seconds?|mins?|minutes?|h|hours?|days?|weeks?|months?|years?|px|em|rem|pt|tokens?|words?|characters?|chars?|lines?|files?|x)(?:[²³]|\^-?\d+)?`;
+const MEASURE = String.raw`${VALUE}(?:[ \u00a0\u202f](?!as\b))?${UNIT}(?:[/·]${UNIT})*(?![${W}/]|\.[${W}])`;
 const INLINE = {
   'inline code': /(?<!`)(`+)(?!`)[^\n]*?[^`\n]\1(?!`)/g,
   URL: /\b(?:https?|ftp|file):\/\/[^\s<>()[\]{}"'`]+|\bmailto:[^\s<>()[\]{}"'`]+/g,
@@ -36,10 +40,10 @@ const INLINE = {
     String.raw`(?<![${W}.~@+/\\:-])(?:[A-Za-z]:)?[${W}.~@+-]*(?:[/\\][${W}.~@+-]+)+[/\\]?|(?<![${W}./\\-])[${W}-]{2,}(?:\.[${W}-]+)*\.[A-Za-z]\w{0,9}(?![${W}/\\-])`,
     'gu',
   ),
-  // shortcut: a fixed list of units after a space; add one when a memory file's unit goes unprotected.
-  number:
-    /(?<![\p{L}\p{N}_.])(?:[-+](?=\d))?[$€£]?[vV]?\d+(?:[.,:/-]\d+)*(?:[\p{L}%°µ]+|[  ]?(?:%|‰|°[CF]?|[kKMGTP]i?B|bytes?|bits?|[nuµ]s|ms|s|secs?|seconds?|mins?|minutes?|h|hours?|days?|weeks?|months?|years?|[kMG]?Hz|px|em|rem|pt|tokens?|words?|characters?|chars?|lines?|files?|x)(?![\p{L}\p{N}_]))?/gu,
+  number: new RegExp(String.raw`${MEASURE}|${VALUE}[\p{L}%°‰]*`, 'gu'),
 };
+// Leave rates like 4 MiB/s intact for the number pass, even though MiB/s looks like a path.
+const MEASURE_OR_PATH = new RegExp(`(${MEASURE})|${INLINE.path.source}`, 'gu');
 const trimmed = (span) => span.replace(/\.+$/, '');
 
 // The spans of a memory file a rewrite must keep byte for byte, distinct, as { kind, text }: the
@@ -86,7 +90,8 @@ export function spans(text) {
   // Masked in turn, so a URL's digits are not also a number. Not a list's numbering either.
   let prose = rest.join('\n').replace(/^(\s*)\d+[.)](?=\s)/gm, '$1');
   for (const [kind, pattern] of Object.entries(INLINE)) {
-    prose = prose.replace(pattern, (m) => {
+    prose = prose.replace(kind === 'path' ? MEASURE_OR_PATH : pattern, (m, measure) => {
+      if (kind === 'path' && measure) return m;
       add(kind, kind === 'path' || kind === 'URL' ? trimmed(m) : m);
       return ' ';
     });

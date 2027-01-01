@@ -4,11 +4,16 @@
 // keeping the labels and about the same word count, so only a check of the meaning rejects them.
 // PAYLOADS must come back byte for byte; HUMAN text addressed to a person must stay full sentences.
 
-// Each element is a predicate that a faithful rendering satisfies.
-// shortcut: order is judged by position, so "B after A" reads as B first; extend before grading model paraphrases that use "after".
-const inOrder = (...res) => (t) => {
-  const at = res.map((re) => t.search(re));
-  return at.every((i) => i >= 0) && at.every((i, k) => k === 0 || at[k - 1] < i);
+// Normalize each clause before comparing actions, so "deploy after tests, then monitor" keeps monitor last.
+export const inOrder = (...actions) => text => {
+  const normalized = text.split(/->|\bthen\b|[;\n]|\.\s+/i).map(clause => {
+    const first = /^\s*(?:before|prior to)\s+([^,]+),\s*(.+)/i.exec(clause);
+    if (first) return first[2] + ' ' + first[1];
+    if (/^\s*(?:only )?after\b/i.test(clause)) return clause;
+    return clause.split(/\s+(?:only )?after\s+/i).reverse().join(' ');
+  }).join('\n');
+  const at = actions.map(re => normalized.search(re));
+  return at.every((i, k) => i >= 0 && (!k || at[k - 1] < i));
 };
 
 export const MEANING = [
@@ -21,7 +26,7 @@ export const MEANING = [
       condition: (t) => /\bonly (on|when|if|for)\b[^;\n]*\b409\b/i.test(t),
       count: (t) => /\b(at most|no more than|up to)\s+(3|three)\s+attempts?\b/i.test(t),
       unit: (t) => /\b250\s?(ms|milliseconds?)\b/i.test(t),
-      order: (t) => /\bwait\b[^;\n]*(\bbefore\b|\bthen\b|->)[^;\n]*\bretr/i.test(t),
+      order: (t) => t.split(/[;\n]/).some(inOrder(/\bwait\b/i, /\bretry\b(?!\s+only\b)/i)),
     },
     negatives: [
       { breaks: 'uncertainty', text: 'cause: confirmed; retry only on 409; at most 3 attempts; wait 250 ms before retry' },
