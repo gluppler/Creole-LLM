@@ -139,19 +139,15 @@ function measured(t, cost) {
   return { result, calls: calls().map(c => c.name), sessions: readFileSync(meter, 'utf8').length };
 }
 
-test('a missing charge stops the measured loop at the first session, before any retry', t => {
-  const { result, calls, sessions } = measured(t, null);
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /reported USD cost required/);
-  assert.equal(sessions, 1);
-  assert.deepEqual(calls, ['grok', 'npm']);
-});
-
-test('a tied comparison stops the first task and triggers only one repair', t => {
-  const { result, calls, sessions } = measured(t, 0.01);
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /No reduction: short-bugfix\/1/);
-  assert.match(result.stderr, /No new candidate/);
-  assert.ok(sessions >= 2 && sessions <= 5);
-  assert.deepEqual(calls, ['grok', 'npm', 'grok']);
-});
+for (const cost of [null, 0.01]) {
+  test('a token tie triggers only one repair with ' + (cost == null ? 'unknown' : 'reported') + ' cost', t => {
+    const { result, calls, sessions } = measured(t, cost);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /No reduction: short-bugfix\/1 \S+ tokens/);
+    if (cost == null) assert.doesNotMatch(result.stderr, /short-bugfix\/1 \S+ cost/);
+    else assert.match(result.stderr, /short-bugfix\/1 \S+ cost/);
+    assert.match(result.stderr, /No new candidate/);
+    assert.ok(sessions >= 2 && sessions <= 5);
+    assert.deepEqual(calls, ['grok', 'npm', 'grok']);
+  });
+}

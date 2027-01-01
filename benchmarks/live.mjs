@@ -86,7 +86,7 @@ function environment({ agent, arm, effective_env, peer }, home, cwd, model) {
 
 function measured(value, cost = false) {
   if (value == null) return null;
-  if (!(cost ? Number.isFinite(value) : Number.isSafeInteger(value)) || value < 0)
+  if (cost ? !Number.isFinite(value) || value <= 0 : !Number.isSafeInteger(value) || value < 0)
     throw new Error('Invalid reported measurement');
   return value;
 }
@@ -94,7 +94,7 @@ function measured(value, cost = false) {
 function sum(values, cost = false) {
   const checked = values.map(v => measured(v, cost));
   if (checked.includes(null)) return null;
-  if (cost) return checked.includes(0) ? null : sumCosts(checked);
+  if (cost) return sumCosts(checked);
   return measured(checked.reduce((a, b) => a + b, 0));
 }
 

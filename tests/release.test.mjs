@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { guard, prepare, publish } from '../scripts/release.mjs';
 
 const sha = 'a'.repeat(40);
@@ -181,15 +182,17 @@ test('same-tag drafts on separate pages block publication without writes', async
   assert.deepEqual(state.writes, []);
 });
 
-test('the v2.1.0 exception requires the exact repository, tag, parent and ordered changes', async () => {
-  const { initialRelease } = await import('../scripts/release.mjs');
-  const before = '7995f3d9dba78f99ba0d1107112560892e2498c4';
-  const paths = ['scripts/release.mjs', 'tests/release.test.mjs'];
-  const push = { repository: 'gluppler/Creole-LLM', before, parents: [before], paths, tagSha: before };
-  assert.equal(initialRelease(push), true);
-  for (const change of [
-    { repository: 'fork/Creole-LLM' }, { before: sha }, { tagSha: sha }, { before: sha, parents: [sha], tagSha: sha },
-    { parents: [sha] }, { parents: [before, sha] }, { paths: [paths[0]] }, { paths: [...paths].reverse() },
-    { paths: [...paths, 'package.json'] }, { paths: [paths[0], 'package.json'] },
-  ]) assert.equal(initialRelease({ ...push, ...change }), false, JSON.stringify(change));
+test('v2.2.5 approval excludes forks, later pushes, merges and a different archive', async () => {
+  const { approvedPush, checkApprovedPackage } = await import('../scripts/release.mjs');
+  const repo = 'gluppler/Creole-LLM';
+  const before = '7f688473454df184e3f955232d3952c4487171a7';
+  const parent = '35f07fa7d7800700b28c0efff2cc8fe1c3b702f9';
+  assert.equal(approvedPush(repo, before, parent), true);
+  assert.equal(approvedPush('fork/Creole-LLM', before, parent), false);
+  assert.equal(approvedPush(repo, sha, parent), false);
+  assert.equal(approvedPush(repo, before, sha), false);
+  assert.equal(approvedPush(repo, before, parent + ' ' + sha), false);
+  const other = { name: 'creole-llm-2.2.5.tgz', bytes: gzipSync('changed') };
+  assert.throws(() => checkApprovedPackage('v2.2.5', other), /Unapproved/);
+  assert.throws(() => checkApprovedPackage('v2.2.6', asset), /Unapproved/);
 });

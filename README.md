@@ -306,6 +306,10 @@ plugin better):
 | Devin CLI | plugin installer | instruction |
 | Amp, Zed, Jules, Goose, Junie and any agent that reads `AGENTS.md` | `AGENTS.md` | instruction |
 
+For Herdr, T3 Code, Conductor, Zed, Paradev and Warp, see
+[agent development environments](INSTALL.md#agent-development-environments).
+The selected agent and profile determine whether Creole restores a session graph.
+
 [INSTALL.md](INSTALL.md) defines the tiers. Live results refer to the named versions
 in the [original report](#numbers). New settings and adapters have offline tests only.
 
@@ -377,10 +381,10 @@ npm run verify
 ```
 
 This runs offline. See [local improvement and release](CONTRIBUTING.md#run-a-bounded-improvement)
-and [what qualifies as a saving](docs/BENCHMARKS.md). For release, Creole must
-use fewer total tokens and cost less in reported USD than native, Ponytail,
-i-have-adhd and Caveman on every matched run. Any positive reduction counts.
-Ties fail. Token-only results can show progress but cannot qualify a release.
+and [what qualifies as a saving](docs/BENCHMARKS.md). The signed release
+benchmark requires fewer total tokens than native, Ponytail, i-have-adhd
+and Caveman on every matched run. When both runs report USD, Creole must
+also cost less. Ties fail. Missing costs stay unknown.
 The historical observations above lack the required matched runs.
 
 For a local benchmark file, run

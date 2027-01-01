@@ -3,16 +3,21 @@
 `npm run verify` is offline. It checks the software and the grader. A separate
 `npm run savings` checks the signed measurements required for a release.
 
-Every matched run compares Creole with **native, Ponytail, i-have-adhd and
-Caveman**. Creole must use fewer total tokens and cost less in reported USD
-than **each** baseline for a release. Even a one-token reduction counts.
-A tie or loss in either metric fails, regardless of the average.
+Creole must use fewer total tokens than **native, Ponytail, i-have-adhd and
+Caveman** in every matched run. A one-token reduction counts.
+When both sessions in a pair report USD, Creole must also cost less.
+A tie or increase in any required comparison fails, regardless of the average.
+
+If either session's `cost_usd` is missing or `null`, mark USD savings for
+that pair **unknown**. Skip only that cost comparison. Reported amounts must
+be finite and greater than zero.
 
 Each group uses the same checkout, agent, observed model, host adapter, task,
 replicate and seed. Keep default settings and start a new session for each arm.
 All five sessions must pass the same file checks with zero hard constraint
-violations. Include at least three replicates of all four tasks numbered from
-one. Each long session must record at least two compactions.
+violations. Include at least three replicates per task, numbered from one.
+The four tasks require at least **60 live sessions** for the signed report.
+Each long session must record at least two compactions.
 
 Total tokens count input including cache reads once, plus output. The statistics
 report shows `100 * (baseline total - Creole total) / baseline total` for each
@@ -20,10 +25,9 @@ baseline over pairs reporting that metric. Positive means lower usage. The
 release check compares the raw values in each pair before rounding.
 A provider's reported cost can differ from a subscription bill.
 
-If all costs are explicitly null, `--check` can confirm token reductions and
-reports USD unknown with exit **2**. Missing rows, partial cost data, zero
-charges, synthetic data, reused sessions and inconsistent totals fail. Signing
-and release require verified positive charges for all sessions.
+Missing rows, synthetic data, reused sessions and inconsistent totals fail.
+If no pair reports both amounts, the signed report can establish token
+savings only. Leave USD savings unknown.
 
 ## Collect a comparison locally
 
@@ -76,8 +80,8 @@ model and have distinct IDs. Compactions need distinct window IDs. Saved
 records stay local. A model name and token counts cannot establish USD cost.
 
 Choose an installed agent and its exact reported model identifier. Clear
-Creole runtime overrides. For a release attempt, the following command stops
-at the first failed comparison, invalid session or unavailable charge.
+Creole runtime overrides. The `--measure` command stops at the first failed
+comparison or invalid session.
 
 ```sh
 export CREOLE_BENCH_MODEL='provider/model'
@@ -87,10 +91,10 @@ node benchmarks/stats.mjs benchmarks/results/live.jsonl --seed 42
 npm run savings -- --check benchmarks/results/live.jsonl
 ```
 
-For token-only research use the preview command with `--dry-run` replaced by
-`--out benchmarks/results/tokens.jsonl`. This runs the full plan even when
-charges are unavailable. The statistics report covers attempted pairs,
-including failed tasks. Always inspect task scores before interpreting it.
+To continue after a failed comparison, replace `--dry-run` in the preview
+command with `--out benchmarks/results/tokens.jsonl`.
+The statistics report covers attempted pairs, including failed tasks.
+Always inspect task scores before interpreting it.
 
 ## Attest and verify
 
@@ -108,9 +112,10 @@ Retain the private key securely. Set the GitHub Actions repository variable
 `CREOLE_BENCHMARK_PUBLIC_KEY` to that single-line public value. Keep write access
 to the variable and release workflow restricted to trusted maintainers.
 
-Review the source before running signing code. Confirm the host logs and billing
-records match the collected runs. Confirm native had no plugin and each other
-session loaded only its expected integration. Verify plugin sources, revisions
+Review the source before running signing code. Match each session to its host
+logs. Check reported charges against billing records. Leave unreported
+amounts unknown. Confirm native had no plugin and each other session
+loaded only its expected integration. Verify plugin sources, revisions
 and activation in the host logs. Confirm that two parallel workers performed
 the delegation task and that all worker usage was counted. The file oracle checks the resulting
 deltas. A signature attests to these observations. It cannot establish them from

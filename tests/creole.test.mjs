@@ -834,7 +834,12 @@ test('Codex adds PreToolUse and omits PreCompact and the function-hook module', 
   const root = new URL('..', import.meta.url).pathname;
   const claude = JSON.parse(readFileSync(join(root, 'hooks', 'hooks.json'), 'utf8'));
   const codex = JSON.parse(readFileSync(join(root, 'hooks', 'codex-hooks.json'), 'utf8'));
-  const { PreCompact, ...shared } = JSON.parse(JSON.stringify(claude.hooks).replaceAll('||process.env.GROK_PLUGIN_ROOT', ''));
+  const { PreCompact, ...shared } = claude.hooks;
+  for (const groups of Object.values(shared)) {
+    const hook = groups[0].hooks[0];
+    hook.command = hook.command.replace('process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT||process.env.GROK_PLUGIN_ROOT',
+      'process.env.PLUGIN_ROOT') + ' codex';
+  }
   assert.ok(PreCompact && shared.SessionEnd && shared.SubagentStart);
   shared.SessionEnd[0].hooks[0].timeout = 3; // Codex clamps this event to three seconds.
   assert.deepEqual(codex, { hooks: { ...shared, PreToolUse: shared.PostToolUse } });

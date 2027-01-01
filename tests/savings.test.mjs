@@ -45,6 +45,19 @@ test('a one-token and sub-cent reduction passes, a tie or loss against any basel
   }
 });
 
+test('unknown USD skips the cost comparison for that pair only and still requires fewer tokens', () => {
+  const rows = examples();
+  delete rows[0].cost_usd;
+  rows[arms.length + 1].cost_usd = null;
+  assert.equal(checkSavings(rows, id), 12);
+  rows[2].cost_usd = rows[1].cost_usd;
+  assert.throws(() => checkSavings(rows, id), /ponytail cost/);
+  rows[2].cost_usd = null;
+  rows[0].input_tokens--;
+  rows[0].total_tokens--;
+  assert.throws(() => checkSavings(rows, id), /native tokens/);
+});
+
 test('only complete comparisons against distinct, pinned plugins qualify', () => {
   const rows = examples();
   for (const arm of arms) {
@@ -66,8 +79,7 @@ test('missing, synthetic, unsupported, duplicated and failed sessions cannot sat
     { seed: 99 }, { host_class: 'command-hook' }, { plain_compact_form: null }, { effective_env: { CREOLE_LANGUAGE: 'off' } },
     { status: 'unsupported' }, { status: 'error' }, { task_pass: 0 }, { hard_constraint_violations: 1 }, { candidate: 'a'.repeat(64) },
     { session_hash: original[0].session_hash }, { session_hash: null }, { arm: 'native' }, { run: 7 }, { task: 'other' },
-    { cache_read_tokens: null }, { cache_read_tokens: original[1].input_tokens + 1 }, { input_tokens: 0 }, { total_tokens: 1 }, { cost_usd: null },
-    { cost_usd: -1 }, { cost_usd: 0 }, { cost_usd: Infinity }]) {
+    { cache_read_tokens: null }, { cache_read_tokens: original[1].input_tokens + 1 }, { input_tokens: 0 }, { total_tokens: 1 }]) {
     const rows = examples();
     Object.assign(rows[1], changes);
     assert.throws(() => checkSavings(rows, id), JSON.stringify(changes));
@@ -78,8 +90,11 @@ test('missing, synthetic, unsupported, duplicated and failed sessions cannot sat
   assert.throws(() => checkSavings(examples().filter(r => r.run !== 3), id), /three/);
   assert.throws(() => checkSavings(examples().slice(arms.length * 3), id), /three/);
   const missing = examples();
-  missing[0].cost_usd = 0;
-  assert.throws(() => checkSavings(missing, id), /USD/);
+  missing[1].cost_usd = null;
+  for (const cost of [-1, 0, Infinity, NaN, '0.30', false]) {
+    missing[0].cost_usd = cost;
+    assert.throws(() => checkSavings(missing, id), /USD/);
+  }
 });
 
 test('release evidence binds a trusted signer and exact file content, including untracked additions', t => {
@@ -124,8 +139,11 @@ test('only the local signer can attach a passing report and raw extra fields sta
   const rows = examples(sourceHash(cwd));
   writeFileSync(file, rows.map(row => JSON.stringify({ ...row, cost_usd: null })).join('\n'));
   const run = (...args) => execFileSync(process.execPath, ['scripts/savings.mjs', ...args], { cwd, env, encoding: 'utf8', stdio: 'pipe' });
-  assert.throws(() => run('--check', file), e => e.status === 2 && /USD unknown/.test(e.stdout));
-  assert.throws(() => run('--sign', file, key), /reported USD cost required/);
+  const checked = run('--check', file);
+  assert.match(checked, /^PASS: 12 .*fewer total tokens/);
+  assert.match(checked, /USD checked only when both sessions reported a cost/);
+  assert.equal(run('--sign', file, key), checked);
+  assert.equal(run(), checked);
   writeFileSync(file, rows.map(row => JSON.stringify({ ...row, extra: 'private' })).join('\n'));
   assert.match(run('--sign', file, key), /PASS: 12/);
   assert.doesNotMatch(readFileSync(join(cwd, evidence), 'utf8'), /private/);

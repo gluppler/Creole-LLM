@@ -278,9 +278,11 @@ test('OpenCode counts each step once and keeps missing step costs unknown', () =
   assert.equal(result.total_tokens, 42);
   assert.equal(telemetry('opencode', step(0.1) + '\n' + step(0.2)).cost_usd, 0.3);
   assert.equal(telemetry('opencode', step(1e-8) + '\n' + step(2e-8)).cost_usd, 3e-8);
-  const incomplete = JSON.stringify({ type: 'step_finish', part: { ...part, modelID: undefined, cost: 0 } });
+  const incomplete = JSON.stringify({ type: 'step_finish', part: { ...part, modelID: undefined } });
   const partial = telemetry('opencode', step(0.02) + '\n' + incomplete);
   assert.equal(partial.observed_model, null);
   assert.equal(partial.cost_usd, null);
-  assert.throws(() => telemetry('opencode', step(-1) + '\n' + step(2)));
+  for (const cost of [0, -1]) {
+    assert.throws(() => telemetry('opencode', step(cost) + '\n' + step(2)), /Invalid reported measurement/);
+  }
 });

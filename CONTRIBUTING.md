@@ -78,12 +78,16 @@ Without measurement, a passing draft exits **2** (pending). To evaluate a candid
 first follow [the benchmark setup](docs/BENCHMARKS.md). Adding `--measure opencode`
 or another configured host checks the plugin files before starting coding agents
 and runs live comparisons after offline verification.
-Each attempt compares Creole with native, Ponytail, i-have-adhd and Caveman.
-Two attempts can use **120 benchmark sessions per worktree**, plus any worker
-calls. Missing telemetry or a failed task stops measurement immediately.
-A tie or increase in tokens or USD can trigger one repair and a new comparison.
-Outside a dry run, exit **0** requires every candidate to beat all four baselines
-on both measures. Exit **1** means at least one candidate failed.
+Each full attempt uses **60 benchmark sessions per worktree**. Two attempts
+can use **120 sessions**, plus any worker calls. Missing required telemetry
+or a failed task stops measurement immediately.
+
+Creole must use fewer total tokens than native, Ponytail, i-have-adhd and
+Caveman in every matched run. When both sessions in a pair report valid USD
+amounts, Creole must also cost less. If either amount is missing or `null`,
+USD savings for that pair stay unknown. A tie or increase in a required
+comparison can trigger one repair and a new comparison. Outside a dry run,
+exit **0** requires every candidate to pass. Exit **1** means at least one failed.
 
 Reports stay under each worktree's `benchmarks/results/`. Review the candidate
 and [attest its measurements](docs/BENCHMARKS.md#attest-and-verify) before release.
@@ -101,7 +105,10 @@ Actions permission to write contents and a trusted
 [`CREOLE_BENCHMARK_PUBLIC_KEY`](docs/BENCHMARKS.md#attest-and-verify). The
 preparation step verifies the signed report against the checkout before staging
 a package. A missing or stale report blocks the release before any tag is created.
-Only the GitHub publication step receives the repository write token.
+The one-time approval for `v2.2.5` covers only the specified push and pinned
+package contents in [the release script](scripts/release.mjs). It makes no
+claim about dollar savings. Only the GitHub publication step receives the
+repository write token.
 
 The most recent change to the top-level `package.json` version establishes a
 stable version. For each subsequent first-parent commit, including merge commits,

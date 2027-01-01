@@ -21,8 +21,10 @@ function commandPath(command) {
   const direct = /^node "(?:CREOLE_DIR|\$\{(?:QODER|CURSOR)_PLUGIN_ROOT\}|\$PLUGIN_ROOT)\/([^"]+)"(?: \|\| exit 0)?$/.exec(command);
   const powershell = /^if \(Get-Command node -ErrorAction SilentlyContinue\) \{ node "\$env:PLUGIN_ROOT\/([^"]+)" \}$/.exec(command);
   if (direct || powershell) return (direct ?? powershell)[1];
-  const inline = /^node -e "const root=process\.env\.CLAUDE_PLUGIN_ROOT\|\|process\.env\.PLUGIN_ROOT(?:\|\|process\.env\.GROK_PLUGIN_ROOT)?;if\(root\)import\(require\('node:url'\).pathToFileURL\(require\('node:path'\).join\(root,'([^']+)','([^']+)'\)\).href\).catch\(\(\)=>\{\}\)"$/.exec(command);
-  if (inline) return `${inline[1]}/${inline[2]}`;
+  const inline = /^node -e "const root=([^;]+);if\(root\)import\(require\('node:url'\).pathToFileURL\(require\('node:path'\).join\(root,'([^']+)','([^']+)'\)\).href\).catch\(\(\)=>\{\}\)"( codex)?$/.exec(command);
+  if (inline && inline[1] === (inline[4] ? 'process.env.PLUGIN_ROOT' :
+    'process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT||process.env.GROK_PLUGIN_ROOT'))
+    return `${inline[2]}/${inline[3]}`;
   throw new Error(`unrecognized hook command: ${command}`);
 }
 

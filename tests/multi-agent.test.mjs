@@ -44,3 +44,36 @@ test('Codex guards direct edits, never asks PreCompact for output', () => {
   assert.match(hooks.PreToolUse[0].hooks[0].command, /creole-hook\.mjs/);
   assert.equal(Object.hasOwn(hooks, 'PreCompact'), false);
 });
+
+test('Codex restores each thread under its own plugin data even inside another host', t => {
+  const data = mkdtempSync(join(tmpdir(), 'creole-codex-'));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  const parent = join(data, 'parent');
+  const { hooks } = JSON.parse(read('hooks/codex-hooks.json'));
+  const inherited = {
+    direct: {},
+    nested: { CREOLE_MODULE: '1', CURSOR_VERSION: '3.0', COPILOT_PLUGIN_DATA: parent },
+    stale: { CLAUDE_PLUGIN_ROOT: parent, CLAUDE_PLUGIN_DATA: parent },
+  };
+  const run = (session_id, hook_event_name, fields) => {
+    const env = {
+      PATH: process.env.PATH, HOME: data, PLUGIN_ROOT: root, PLUGIN_DATA: data,
+      CLAUDE_PLUGIN_ROOT: root, CLAUDE_PLUGIN_DATA: data, ...inherited[session_id],
+    };
+    const input = JSON.stringify({ session_id, hook_event_name, ...fields });
+    const r = spawnSync('sh', ['-c', hooks[hook_event_name][0].hooks[0].command], { env, input, encoding: 'utf8' });
+    assert.deepEqual([r.status, r.stderr], [0, '']);
+    return r.stdout && JSON.parse(r.stdout).hookSpecificOutput?.additionalContext;
+  };
+  for (const id of Object.keys(inherited)) {
+    assert.match(run(id, 'SessionStart', { source: 'startup' }), /^# Creole language/, id);
+    run(id, 'UserPromptSubmit', { prompt: 'Keep ' + id });
+    assert.deepEqual(JSON.parse(readFileSync(join(data, 'sessions', id, 'users.json'))), ['Keep ' + id]);
+    run(id, 'Stop', { last_assistant_message: `<!-- creole graph v2 · pass 1 · 2026-12-01T00:00:00Z · 110000 tokens -->\nT: Task ${id}\nL: Started` });
+  }
+  for (const id of Object.keys(inherited)) {
+    const text = run(id, 'SessionStart', { source: 'compact' });
+    assert.deepEqual(text.match(/^(?:Keep |T: Task )\w+$/gm), ['Keep ' + id, 'T: Task ' + id]);
+  }
+  assert.equal(existsSync(parent), false);
+});

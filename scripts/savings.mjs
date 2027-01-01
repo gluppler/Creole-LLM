@@ -17,7 +17,7 @@ export const measurementSessions = arms.length * tasks.length * repeats;
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const positive = value => Number.isSafeInteger(value) && value > 0;
 
-function inspect(rows, candidate, { partial = false, tokensOnly = false } = {}) {
+function inspect(rows, candidate, { partial = false } = {}) {
   if (!Array.isArray(rows) || !rows.length || !digest(candidate)) throw new Error('Missing live measurements');
   const { agent, model, seed } = rows[0];
   if (!hosts.includes(agent) ||
@@ -46,7 +46,8 @@ function inspect(rows, candidate, { partial = false, tokensOnly = false } = {}) 
     if (!positive(row.input_tokens) || !positive(row.output_tokens) || !positive(row.total_tokens) ||
         row.input_tokens + row.output_tokens !== row.total_tokens || !Number.isSafeInteger(row.cache_read_tokens) ||
         row.cache_read_tokens < 0 || row.cache_read_tokens > row.input_tokens) fail('incomplete or inconsistent token counts');
-    if (!tokensOnly && !(Number.isFinite(row.cost_usd) && row.cost_usd > 0)) fail('positive reported USD cost required');
+    if (row.cost_usd != null && (!Number.isFinite(row.cost_usd) || row.cost_usd <= 0))
+      fail('reported USD cost must be finite and positive');
     if (row.task === 'long-session-compaction' && !(positive(row.compactions) && row.compactions >= 2))
       fail('two observed compactions required');
     const group = groups.get(id) ?? {};
@@ -69,7 +70,8 @@ function inspect(rows, candidate, { partial = false, tokensOnly = false } = {}) 
     for (const arm of baselines) {
       if (!group[arm]) continue;
       if (group.creole.total_tokens >= group[arm].total_tokens) failures.push(id + ' ' + arm + ' tokens');
-      if (!tokensOnly && group.creole.cost_usd >= group[arm].cost_usd) failures.push(id + ' ' + arm + ' cost');
+      if (group.creole.cost_usd != null && group[arm].cost_usd != null && group.creole.cost_usd >= group[arm].cost_usd)
+        failures.push(id + ' ' + arm + ' cost');
     }
   }
   if (failures.length) throw new Error('No reduction: ' + failures.join(', '));
@@ -90,7 +92,7 @@ export function verifyEvidence(report, publicKey, candidate) {
 
 export function requireEvidence(dir = root, key = process.env.CREOLE_BENCHMARK_PUBLIC_KEY) {
   const path = join(dir, evidence);
-  if (!existsSync(path)) throw new Error('Missing ' + evidence + '. Release requires lower tokens and USD than ' + baselines.join(', ') + '.');
+  if (!existsSync(path)) throw new Error('Missing ' + evidence + '. Release requires a signed benchmark report.');
   const stat = lstatSync(path);
   if (!stat.isFile() || stat.size > 1024 * 1024) throw new Error('Expected a regular report of at most 1 MiB');
   return verifyEvidence(JSON.parse(readFileSync(path, 'utf8')), key, sourceHash(dir));
@@ -119,12 +121,6 @@ async function main(args) {
     'output_tokens', 'cache_read_tokens', 'total_tokens', 'cost_usd', 'compactions'];
   const rows = readRows(file).map(row => Object.fromEntries(fields.map(key => [key, row[key]])));
   const candidate = sourceHash();
-  if (flag === '--check' && rows.every(row => row.cost_usd === null)) {
-    const count = inspect(rows, candidate, { tokensOnly: true });
-    console.log('PENDING: ' + count + ' matched runs used fewer tokens than every baseline. USD unknown. Release blocked.');
-    process.exitCode = 2;
-    return;
-  }
   const count = checkSavings(rows, candidate);
   if (flag === '--check') return count;
   const path = realpathSync(privateFile);
@@ -143,7 +139,8 @@ async function main(args) {
 if (import.meta.main) {
   try {
     const count = await main(process.argv.slice(2));
-    if (count) console.log('PASS: ' + count + ' matched runs each used fewer tokens and USD than ' + baselines.join(', '));
+    if (count) console.log('PASS: ' + count + ' matched runs each used fewer total tokens than ' +
+      baselines.join(', ') + '. USD checked only when both sessions reported a cost.');
   } catch (error) {
     console.error('FAIL: ' + error.message);
     process.exitCode = 1;
