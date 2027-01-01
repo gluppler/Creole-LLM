@@ -1,0 +1,1 @@
+{"service":"api","port":8081,"timeoutMs":3,"retries":3,"health":"ready","owner":"jobs","public":false}

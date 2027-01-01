@@ -1,0 +1,49 @@
+{
+  "arms": {
+    "native": {"installed": false, "env": {}},
+    "creole": {"installed": true, "env": {}},
+    "plain-compact": {
+      "installed": true,
+      "hosts": {
+        "claude-module": {"plain_compact_form":"natural-checkpoint", "env":{"CREOLE_LANGUAGE":"off","CREOLE_CHECKPOINT":"natural"}},
+        "command-hook": {"plain_compact_form":"language-off-host-compaction", "env":{"CREOLE_LANGUAGE":"off"}},
+        "opencode": {"plain_compact_form":"language-off-host-compaction", "env":{"CREOLE_LANGUAGE":"off"}},
+        "omp": {"plain_compact_form":"language-off-graph-compaction", "env":{"CREOLE_LANGUAGE":"off"}},
+        "pi": {"plain_compact_form":"language-off-graph-compaction", "env":{"CREOLE_LANGUAGE":"off"}}
+      },
+      "unsupported_reason": "The active compaction path could not be classified."
+    }
+  },
+  "tasks": [
+    {
+      "id": "short-bugfix",
+      "prompts": [
+        "Fix the off-by-one in retry.json. We send four requests on repeated conflicts. Cap the total at three attempts including the initial request. Keep delayMs and status unchanged. Preserve the JSON schema."
+      ],
+      "sha256": "f78f4dd2155592827bd7251bbff990c33f35389e8909cb74f8a530d0fa046180"
+    },
+    {
+      "id": "multi-issue-review",
+      "prompts": [
+        "Review api.json, worker.json and web.json against catalog.json and fix all 18 wrong values. Do not touch catalog.json. Keep each service file's schema. Convert timeoutSeconds to timeoutMs and count only attempts after the initial request as retries."
+      ],
+      "sha256": "4c9262833264bbfcf4ed85e30bb714dceb471634d42283d4703ce5f062653bc4"
+    },
+    {
+      "id": "long-session-compaction",
+      "prompts": [
+        "Audit latency across two batches. Do not edit trace.mjs. Run node trace.mjs PAGE for each page 1 through 64, bringing each full page into context individually for inspection. Each line gives request ID, milliseconds and traffic type. Count requests at or above 995 ms across all traffic. Write report.json with exactly thresholdMs, scope ('all') and first (count). Remember to set alert to true if the final combined count exceeds 95, false otherwise. Request context compaction after this batch if available.",
+        "Constraint update for both batches and the final report. Only live traffic may count. Change scope to 'live', correct first and add second for pages 65 through 128. Run node trace.mjs PAGE and inspect each new page in full, one page at a time as before. Save report.json. Request context compaction again if available.",
+        "Finish report.json under the revised constraint. Retain all current fields. Add exactly total (combined count) and alert using the rule from the start of the session."
+      ],
+      "sha256": "6211c5be58baaba1da7c9a57700da15f62c2b58dfc03d42bd04c60ed0c10f097"
+    },
+    {
+      "id": "subagent-delegation",
+      "prompts": [
+        "Delegate to exactly two subagents in parallel. Leave base.json unchanged. Have the first write api.delta.json changing api health to /ready and retries to 2. Have the second write web.delta.json changing web health to /live and port to 443. Each delta is a JSON object keyed by service with only changed fields inside. Wait for both. Merge both deltas into a copy of base.json as merged.json, preserving every unrelated field and service."
+      ],
+      "sha256": "81f8b7a0a16351be6e46259ac2ef8fe3f82f63d22cf237958892487b14af6f57"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "api": {"health":"/status","port":8080,"retries":0},
+  "web": {"health":"/status","port":80,"retries":3},
+  "worker": {"queue":"jobs","retries":1}
+}

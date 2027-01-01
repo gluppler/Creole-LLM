@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { catalog, fixtureHash, hostClass, settings } from '../benchmarks/run.mjs';
+import { telemetry } from '../benchmarks/live.mjs';
+import { readRows, summarize } from '../benchmarks/stats.mjs';
+
+function temp(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'creole-bench-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('mock matrix matches dry run, interleaves every replicate and repeats byte for byte', t => {
+  const dir = temp(t);
+  const file = join(dir, 'rows.jsonl');
+  const run = (...args) => execFileSync(process.execPath, ['benchmarks/run.mjs', '--agent', 'mock', '--runs', '3', ...args],
+    { encoding: 'utf8', env: { ...process.env, CREOLE_LANGUAGE: 'off', CREOLE_CHECKPOINT: 'proposal' } });
+  const dry = run('--dry-run', '--out', file);
+  assert.ok(!existsSync(file));
+  assert.notEqual(dry, run('--dry-run', '--seed', '7'));
+  run('--seed', '42', '--out', file);
+  run('--out', file + '.again');
+  assert.deepEqual(readFileSync(file), readFileSync(file + '.again'));
+  const rows = readRows(file);
+  assert.equal(rows.length, 36);
+  const matrix = dry.trim().split('\n').map(JSON.parse);
+  for (const [i, row] of rows.entries()) {
+    assert.deepEqual({ ...row, ...matrix[i] }, row);
+    assert.equal(row.task_pass, 1);
+    assert.equal(row.hard_constraint_violations, 0);
+    assert.equal(row.cost_usd, null);
+    assert.equal(row.plain_compact_form, 'natural-checkpoint');
+    assert.deepEqual(row.effective_env, row.arm === 'plain-compact' ? { CREOLE_LANGUAGE: 'off', CREOLE_CHECKPOINT: 'natural' } : {});
+  }
+  for (let i = 0; i < rows.length; i += 3) {
+    const group = rows.slice(i, i + 3);
+    assert.equal(new Set(group.map(r => r.task + r.run)).size, 1);
+    assert.deepEqual(group.map(r => r.arm).sort(), ['creole', 'native', 'plain-compact']);
+  }
+  const report = summarize(rows);
+  assert.equal(report.comparisons.length, 10);
+  assert.equal(report.unmatched.length, 0);
+  assert.ok(report.comparisons.every(c => c.n === (c.task ? 3 : 12) && c.metrics.total_tokens.ci95));
+});
+
+test('host-specific plain-compact forms, actual settings and unsupported adapters stay separate', () => {
+  const env = { CREOLE_WIKI: 'off', CREOLE_LANGUAGE: 'on', CREOLE_CHECKPOINT: 'proposal', CREOLE_PRIVATE: 'secret' };
+  const rows = [];
+  for (const [agent, adapter, host, form] of [
+    ['claude', 'module', 'claude-module', 'natural-checkpoint'],
+    ...['codex', 'cursor', 'qoder', 'claude', 'grok'].map(agent => [agent, 'hooks', 'command-hook', 'language-off-host-compaction']),
+    ['opencode', '', 'opencode', 'language-off-host-compaction'],
+    ['omp', '', 'omp', 'language-off-graph-compaction'],
+    ['pi', '', 'pi', 'language-off-graph-compaction'],
+  ]) {
+    assert.equal(hostClass(agent, adapter), host);
+    for (const arm of Object.keys(catalog.arms)) {
+      const info = settings(host, arm, env);
+      assert.equal(info.plain_compact_form, form);
+      const expected = arm === 'native' ? {} : { CREOLE_WIKI: 'off', CREOLE_LANGUAGE: arm === 'creole' ? 'on' : 'off' };
+      if (arm === 'plain-compact' && host === 'claude-module') expected.CREOLE_CHECKPOINT = 'natural';
+      assert.deepEqual(info.effective_env, expected);
+      rows.push({ ...info, agent, arm, task: 'fix', run: 1, seed: 1, model: 'example', status: 'ok', total_tokens: 12 });
+    }
+  }
+  const unsupported = settings(hostClass('grok'), 'plain-compact');
+  assert.equal(unsupported.status, 'unsupported');
+  assert.ok(unsupported.unsupported_reason);
+  const { comparisons } = summarize(rows);
+  assert.equal(new Set(comparisons.map(c => c.host_class)).size, 5);
+  assert.ok(comparisons.every(c => c.n === 1));
+});
+
+test('pinned fixtures start unsolved and protected files are independently graded', async t => {
+  const dir = temp(t);
+  for (const task of catalog.tasks) {
+    const source = join('benchmarks/tasks', task.id);
+    const copy = join(dir, task.id);
+    cpSync(source, copy, { recursive: true });
+    assert.equal(fixtureHash(copy), task.sha256);
+    const { check, mock } = await import('../benchmarks/tasks/' + task.id + '/oracle.mjs');
+    const fixture = join(copy, 'fixture');
+    assert.equal(check(fixture).task_pass, 0);
+    mock(fixture);
+    assert.equal(check(fixture).task_pass, 1);
+    assert.notEqual(fixtureHash(copy), task.sha256);
+    const held = { 'short-bugfix': 'retry.json', 'multi-issue-review': 'catalog.json',
+      'long-session-compaction': 'trace.mjs', 'subagent-delegation': 'base.json' }[task.id];
+    writeFileSync(join(fixture, held), '{}');
+    assert.deepEqual(check(fixture), { task_pass: 0, hard_constraint_violations: 1 });
+  }
+});
+
+test('bad requests and live CI calls fail before output', t => {
+  const file = join(temp(t), 'out');
+  for (const args of [['--runs', '0'], ['--agent', 'codex'], ['--tasks', '../x'], ['--arms', 'native,native'], ['--seed', 'NaN']]) {
+    const r = spawnSync(process.execPath, ['benchmarks/run.mjs', '--out', file, ...args], { env: { ...process.env, CI: '1' } });
+    assert.equal(r.status, 1);
+    assert.equal(existsSync(file), false);
+  }
+});
+
+test('count cache reads once, distinguish unavailable costs and fail on CLI errors', () => {
+  const codex = telemetry('codex', '{"type":"thread.started","thread_id":"abc"}\n{"type":"turn.completed","usage":{"input_tokens":40,"cached_input_tokens":32,"output_tokens":8}}');
+  assert.equal(codex.total_tokens, 48);
+  assert.equal(codex.cache_read_tokens, 32);
+  assert.equal(codex.cost_usd, null);
+  assert.equal(codex.session, 'abc');
+  const claude = telemetry('claude', '{"usage":{"input_tokens":10,"output_tokens":7,"cache_creation_input_tokens":2,"cache_read_input_tokens":9},"total_cost_usd":0.02}');
+  assert.equal(claude.total_tokens, 28);
+  assert.equal(claude.cost_usd, 0.02);
+  assert.throws(() => telemetry('codex', '{"type":"turn.failed"}'), /error/);
+});

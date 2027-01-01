@@ -79,3 +79,9 @@ id_ed25519*
 *.local.*
 credentials*
 secrets*
+
+# Local benchmarks
+!/benchmarks/
+/benchmarks/results/
+!/tests/benchmark-harness.test.mjs
+!/tests/benchmark-stats.test.mjs

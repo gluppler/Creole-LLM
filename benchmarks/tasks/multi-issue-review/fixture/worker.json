@@ -1,0 +1,1 @@
+{"service":"worker","port":9090,"timeoutMs":45,"retries":1,"health":"/ready","owner":"ui","public":true}

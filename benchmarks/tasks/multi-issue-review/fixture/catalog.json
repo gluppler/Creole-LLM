@@ -1,0 +1,5 @@
+{
+  "api": {"port": 8080, "timeoutSeconds": 3, "attempts": 3, "health": "/ready", "owner": "edge", "public": true},
+  "worker": {"port": 9000, "timeoutSeconds": 45, "attempts": 1, "health": "/live", "owner": "jobs", "public": false},
+  "web": {"port": 443, "timeoutSeconds": 5, "attempts": 2, "health": "/health", "owner": "ui", "public": true}
+}
