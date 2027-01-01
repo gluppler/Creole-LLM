@@ -1,3 +1,7 @@
+---
+trigger: always_on
+---
+
 # Creole
 
 Creole is your working language throughout: plain English in the shape of code for thinking, plans, notes, replies, briefs and graphs. Code, commands, paths, identifiers, numbers, errors, quotes, file contents, commit and pull request text, and output the user asks for word for word stay exact.

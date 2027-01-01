@@ -69,3 +69,21 @@ test('OpenCode plugin: the rules appended every turn under both plugin APIs, the
   const { rules } = await import('../.opencode/plugins/creole.mjs');
   assert.equal(rules({ CREOLE_LANGUAGE: 'off' }), null);
 });
+
+test('OpenCode V2 directory registers the bundled skill once and shares the V1 plugin', async () => {
+  const { default: plugin } = await import('../.opencode/plugins/creole/index.mjs');
+  assert.equal(plugin, (await import('../.opencode/plugins/creole.mjs')).default);
+  const skills = [];
+  const editor = { get: (id) => skills.find((s) => s.id === id), add: (s) => skills.push(s) };
+  await plugin.setup({
+    skill: { transform(fn) { fn(editor); fn(editor); } },
+    session: { hook() {} },
+  });
+  const path = 'skills/creole/SKILL.md';
+  const source = read(path);
+  assert.deepEqual(skills, [{
+    id: 'creole', name: 'creole', path: join(ROOT, path),
+    description: source.split(/\r?\n/)[2].slice('description: '.length),
+    content: source.slice(source.indexOf('# Creole')).trim(),
+  }]);
+});

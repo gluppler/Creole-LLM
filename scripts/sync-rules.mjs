@@ -15,7 +15,7 @@ const DESCRIPTION = 'Creole, a compact working language with direct work rules a
 // Path and the frontmatter each agent's rules format needs; the body is the same everywhere.
 export const RULES = {
   'AGENTS.md': '',
-  '.agents/rules/creole.md': '',
+  '.agents/rules/creole.md': '---\ntrigger: always_on\n---\n\n',
   '.clinerules/creole.md': '',
   '.cursor/rules/creole.mdc': `---\ndescription: ${DESCRIPTION}\nglobs:\nalwaysApply: true\n---\n\n`,
   '.github/copilot-instructions.md': '',

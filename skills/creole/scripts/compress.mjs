@@ -133,7 +133,7 @@ export function lost(original, rewrite) {
   });
 }
 
-const dataDir = (env) => env.CLAUDE_PLUGIN_DATA || env.PLUGIN_DATA || join(homedir(), '.creole');
+const dataDir = (env) => env.CLAUDE_PLUGIN_DATA || env.PLUGIN_DATA || env.GROK_PLUGIN_DATA || join(homedir(), '.creole');
 const inside = (root, p) => {
   const r = relative(root, p);
   return r === '' || (r.split(sep)[0] !== '..' && !isAbsolute(r));

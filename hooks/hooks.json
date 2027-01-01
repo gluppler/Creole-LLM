@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
+            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT||process.env.GROK_PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
             "timeout": 10
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
+            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT||process.env.GROK_PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
             "timeout": 10
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
+            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT||process.env.GROK_PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
             "timeout": 10
           }
         ]
@@ -38,7 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
+            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT||process.env.GROK_PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
             "timeout": 10
           }
         ]
@@ -49,7 +49,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
+            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT||process.env.GROK_PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
             "timeout": 10
           }
         ]
@@ -60,7 +60,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
+            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT||process.env.GROK_PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
             "timeout": 10
           }
         ]
@@ -71,7 +71,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
+            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT||process.env.GROK_PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
             "timeout": 10
           }
         ]
@@ -82,7 +82,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
+            "command": "node -e \"const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT||process.env.GROK_PLUGIN_ROOT;if(root)import(require('node:url').pathToFileURL(require('node:path').join(root,'hooks','creole-hook.mjs')).href).catch(()=>{})\"",
             "timeout": 10
           }
         ]
