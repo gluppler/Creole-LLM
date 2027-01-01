@@ -180,3 +180,16 @@ test('same-tag drafts on separate pages block publication without writes', async
   await assert.rejects(publish(input, api), /Ambiguous/);
   assert.deepEqual(state.writes, []);
 });
+
+test('the v2.1.0 exception requires the exact repository, tag, parent and ordered changes', async () => {
+  const { initialRelease } = await import('../scripts/release.mjs');
+  const before = '7995f3d9dba78f99ba0d1107112560892e2498c4';
+  const paths = ['scripts/release.mjs', 'tests/release.test.mjs'];
+  const push = { repository: 'gluppler/Creole-LLM', before, parents: [before], paths, tagSha: before };
+  assert.equal(initialRelease(push), true);
+  for (const change of [
+    { repository: 'fork/Creole-LLM' }, { before: sha }, { tagSha: sha }, { before: sha, parents: [sha], tagSha: sha },
+    { parents: [sha] }, { parents: [before, sha] }, { paths: [paths[0]] }, { paths: [...paths].reverse() },
+    { paths: [...paths, 'package.json'] }, { paths: [paths[0], 'package.json'] },
+  ]) assert.equal(initialRelease({ ...push, ...change }), false, JSON.stringify(change));
+});

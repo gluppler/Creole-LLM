@@ -4,11 +4,13 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { newer, stableVersion } from './semver.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const digest = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const first = '7995f3d9dba78f99ba0d1107112560892e2498c4';
 
 export function guard(env, head) {
   if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_EVENT_NAME !== 'push' || env.GITHUB_REF !== 'refs/heads/main' ||
@@ -16,12 +18,38 @@ export function guard(env, head) {
     throw new Error('Release requires the exact main push checkout');
 }
 
-export async function prepare(cwd) {
+// The single approval push may ship only the already tested v2.1.0 tag.
+export function initialRelease({ repository, before, parents, paths, tagSha }) {
+  return repository === 'gluppler/Creole-LLM' && before === first && tagSha === first &&
+    parents.length === 1 && parents[0] === first && paths.length === 2 &&
+    paths[0] === 'scripts/release.mjs' && paths[1] === 'tests/release.test.mjs';
+}
+
+function approvalPush(env) {
+  if (!env.GITHUB_EVENT_PATH) return false;
+  const { before } = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
+  return before === first && initialRelease({
+    repository: env.GITHUB_REPOSITORY, before,
+    parents: git(root, 'show', '-s', '--format=%P', 'HEAD').split(' '),
+    paths: git(root, 'diff', '--name-only', '--no-renames', first, 'HEAD').split('\n'),
+    tagSha: git(root, 'rev-parse', 'refs/tags/v2.1.0'),
+  });
+}
+
+function checkInitial(tag, asset) {
+  // Node builds can compress identical tar streams differently. Pin the whole tar, including modes.
+  if (tag !== 'v2.1.0' || asset.name !== 'creole-llm-2.1.0.tgz' ||
+      digest(gunzipSync(asset.bytes, { maxOutputLength: 1024 * 1024 })) !==
+      'sha256:a00b2e0a246102480006311c411aa4ea4f1e50a3e006f068297be3a59af19558')
+    throw new Error('Unapproved v2.1.0 package');
+}
+
+export async function prepare(cwd, initial = false) {
   const { releaseVersion, setVersion } = await import('./version.mjs');
   const { checkManifests } = await import('./manifests.mjs');
-  const sha = git(cwd, 'rev-parse', 'HEAD');
+  const sha = initial ? first : git(cwd, 'rev-parse', 'HEAD');
   if (git(cwd, 'status', '--porcelain')) throw new Error('Dirty release checkout');
-  const version = releaseVersion(cwd);
+  const version = initial ? '2.1.0' : releaseVersion(cwd);
   const tag = 'v' + version;
   const prior = git(cwd, 'tag', '--merged', sha, '--sort=-version:refname').split('\n')
     .find(name => name.startsWith('v') && stableVersion.test(name.slice(1)));
@@ -30,8 +58,9 @@ export async function prepare(cwd) {
   const stage = mkdtempSync(join(tmpdir(), 'creole-release-'));
   try {
     const archive = join(stage, 'source.tar');
-    git(cwd, 'archive', '-o', archive, sha);
-    execFileSync('tar', ['-xf', archive, '-C', stage]);
+    // Pin archive modes even on a runner with a private umask.
+    git(cwd, '-c', 'tar.umask=0022', 'archive', '-o', archive, sha);
+    execFileSync('tar', ['-xpf', archive, '-C', stage]);
     setVersion(stage, version);
     checkManifests(stage);
     const packed = execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--offline'], { cwd: stage, encoding: 'utf8' });
@@ -76,9 +105,18 @@ export async function publish({ sha, tag, asset }, api) {
     checkTag(await api('/git/refs', 'POST', { ref, sha }));
   }
   const marker = '<!-- creole ' + sha + ' ' + asset.digest + ' -->';
+  const notes = sha === first ? [
+    '## Creole 2.1.0',
+    '- Opt into shorter instructions and leaner Codex context restores.',
+    '- Keep task constraints across compactions and validate subagent updates against transcripts.',
+    '- Check changes offline with `npm run verify` and inspect stored sessions with `creole status`.',
+    '',
+    'Live token and cost savings have not been verified for this version.',
+    '',
+  ].join('\n') : '';
   release ??= await api('/releases', 'POST', {
     tag_name: tag, target_commitish: sha, name: tag, draft: true, prerelease: false, generate_release_notes: true,
-    body: marker + '\nDownload the versioned package below.\n\n' + asset.name + ' ' + asset.digest,
+    body: marker + '\n' + notes + '\nDownload the versioned package below.\n\n' + asset.name + ' ' + asset.digest,
   });
   if (release.tag_name !== tag || release.prerelease || !release.body?.includes(marker))
     throw new Error('Unrecognized release for ' + tag);
@@ -125,19 +163,26 @@ async function main(action) {
     console.log('Preview only, no eligibility check or upload:', tag, sha, asset.name, asset.digest);
     return;
   }
-  const sha = git(root, 'rev-parse', 'HEAD');
-  guard(process.env, sha);
+  const head = git(root, 'rev-parse', 'HEAD');
+  guard(process.env, head);
+  const initial = approvalPush(process.env);
+  const sha = initial ? first : head;
   const file = join(process.env.RUNNER_TEMP, 'creole-release.json');
   if (action === 'prepare') {
-    const { requireEvidence } = await import('./savings.mjs');
-    const pairs = requireEvidence();
-    const { tag, asset } = await prepare(root);
+    if (initial) console.log('One-time approval for v2.1.0. Live savings unverified.');
+    else {
+      const { requireEvidence } = await import('./savings.mjs');
+      console.log('Verified', requireEvidence(), 'live pairs.');
+    }
+    const { tag, asset } = await prepare(root, initial);
+    if (initial) checkInitial(tag, asset);
     writeFileSync(file, JSON.stringify({ sha, tag, asset: { ...asset, bytes: asset.bytes.toString('base64') } }), { flag: 'wx' });
-    console.log('Verified', pairs, 'pairs. Prepared', tag, sha, asset.digest);
+    console.log('Prepared', tag, sha, asset.digest);
   } else if (action === 'publish' && process.env.GITHUB_TOKEN) {
     const plan = JSON.parse(readFileSync(file, 'utf8'));
     if (plan.sha !== sha || !/^v\d+\.\d+\.\d+$/.test(plan.tag)) throw new Error('Mismatched release plan');
     plan.asset.bytes = Buffer.from(plan.asset.bytes, 'base64');
+    if (initial) checkInitial(plan.tag, plan.asset);
     const release = await publish(plan, github);
     appendFileSync(process.env.GITHUB_OUTPUT, 'tag=' + plan.tag + '\ndigest=' + plan.asset.digest + '\n');
     console.log('Released', release.html_url);
