@@ -1,4 +1,4 @@
-// Align decimal amounts as written by the host. Floating point addition can cross a 95% boundary.
+// Align decimal amounts as written by the host before adding them.
 function units(values) {
   const parts = values.map(value => {
     const [digits, exponent = 0] = String(value).split('e');
@@ -17,9 +17,4 @@ export function sumCosts(values) {
   const [total, ...terms] = units([result, ...values]).amounts;
   if (total !== terms.reduce((a, b) => a + b, 0n)) throw new Error('Reported cost loses precision');
   return result;
-}
-
-export function withinBudget(candidate, native) {
-  const { amounts: [a, b] } = units([candidate, native]);
-  return 20n * a <= b;
 }

@@ -1,9 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import catalog from './tasks/manifest.json' with { type: 'json' };
 
 const resamples = 10_000;
 const metrics = ['input_tokens', 'output_tokens', 'cache_read_tokens', 'total_tokens', 'cost_usd',
   'task_pass', 'hard_constraint_violations', 'compactions', 'wall_ms'];
-const baselines = ['native', 'plain-compact'];
+const baselines = ['native', 'plain-compact', ...catalog.comparison_plugins];
 
 export function readRows(file) {
   return readFileSync(file, 'utf8').split(/\r?\n/).filter(line => line.trim()).map(line => JSON.parse(line));
@@ -25,9 +26,21 @@ function validate(row) {
   }
 }
 
+function measured(pairs, key) {
+  return pairs.filter(([a, b]) => a[key] != null && b[key] != null);
+}
+
+function savings(pairs, key) {
+  let saved = 0, baseline = 0;
+  for (const [a, b] of measured(pairs, key)) {
+    saved += b[key] - a[key];
+    baseline += b[key];
+  }
+  return baseline ? 100 * saved / baseline : null;
+}
+
 function estimate(pairs, key, seed) {
-  const complete = pairs.filter(([a, b]) => a[key] != null && b[key] != null);
-  const strata = Map.groupBy(complete, ([a]) => a.task);
+  const strata = Map.groupBy(measured(pairs, key), ([a]) => a.task);
   const groups = Array.from(strata.values(), rows => rows.map(([a, b]) => a[key] - b[key]));
   const values = groups.flat();
   const n = values.length;
@@ -78,10 +91,10 @@ export function summarize(rows, seed = 42) {
   const unsupported = rows.filter(r => r.status === 'unsupported');
   const errors = rows.filter(r => r.status === 'error');
   const comparisons = [], unmatched = [];
-  const hosts = Map.groupBy(rows, r => JSON.stringify([r.agent, r.model, r.host_class, r.plain_compact_form]));
+  const hosts = Map.groupBy(rows, r => JSON.stringify([r.agent, r.model, r.host_class, r.plain_compact_form, r.source, r.candidate]));
   for (const host of hosts.values()) {
-    const { agent, model, host_class, plain_compact_form } = host[0];
-    const identity = { agent, model, host_class, plain_compact_form };
+    const { agent, model, host_class, plain_compact_form, candidate } = host[0];
+    const identity = { agent, model, host_class, plain_compact_form, candidate };
     const runs = Map.groupBy(host, r => JSON.stringify([r.task, r.run, r.seed]));
     const attempts = [];
     for (const run of runs.values()) {
@@ -91,6 +104,8 @@ export function summarize(rows, seed = 42) {
     }
     for (const baseline of baselines) {
       if (!rows.some(row => row.arm === baseline)) continue;
+      const versions = new Set(host.filter(row => row.arm === baseline).map(row => row.plugin_hash));
+      if (versions.size > 1) throw new Error('Comparison plugin changed: ' + baseline);
       const pairs = [];
       for (const arms of attempts) {
         const a = arms.get('creole'), b = arms.get(baseline);
@@ -108,6 +123,7 @@ export function summarize(rows, seed = 42) {
         const attemptsFor = arm => host.filter(r => r.arm === arm && r.status !== 'unsupported' && (task === null || r.task === task)).length;
         comparisons.push({ ...identity, task, baseline, n: cell.length,
           creole_runs: attemptsFor('creole'), baseline_runs: attemptsFor(baseline),
+          savings_percent: { total_tokens: savings(cell, 'total_tokens'), cost_usd: savings(cell, 'cost_usd') },
           metrics: Object.fromEntries(metrics.map(key => [key, estimate(cell, key, seed)])) });
       }
     }
@@ -122,17 +138,20 @@ function markdown({ seed, counts, comparisons, unsupported, unmatched }) {
     `Mean paired deltas. Pooled estimates weight each observed pair equally. Bootstrap within task, 10,000 resamples, seed ${seed}.`,
     'Two-sided paired sign-flip p-values are exact through 13 nonzero deltas, then use 10,000 random flips.',
     'Only reported measurements enter each metric. A task with one measured pair makes inference unavailable (not powered).',
+    'Savings use paired totals. Positive percentages mean Creole used fewer tokens or cost less.',
     '',
-    '| Agent | Model | Host class | Plain compact form | Task | Comparison | Metric | n | Mean delta | 95% bootstrap CI | p-value |',
-    '|---|---|---|---|---|---|---|---:|---:|---|---:|',
+    '| Agent | Model | Host class | Plain compact form | Task | Comparison | Metric | n | Mean delta | Savings | 95% bootstrap CI | p-value |',
+    '|---|---|---|---|---|---|---|---:|---:|---:|---|---:|',
   ];
   const clean = text => String(text ?? 'unknown').replaceAll('|', '\\|').replace(/[\r\n]/g, ' ');
   const format = x => Number(x.toPrecision(6));
   for (const row of comparisons) {
     for (const key of ['total_tokens', 'cost_usd', 'task_pass']) {
       const { n, delta, ci95, p, status } = row.metrics[key];
+      const percent = row.savings_percent[key];
       const fields = [row.agent, row.model, row.host_class, row.plain_compact_form, row.task ?? 'pooled',
-        `creole - ${row.baseline}`, key, n, n ? format(delta) : '-', ci95 ? ci95.map(format).join(' to ') : status, p == null ? '-' : format(p)];
+        `creole - ${row.baseline}`, key, n, n ? format(delta) : '-', percent == null ? '-' : format(percent) + '%',
+        ci95 ? ci95.map(format).join(' to ') : status, p == null ? '-' : format(p)];
       lines.push('| ' + fields.map(clean).join(' | ') + ' |');
     }
   }

@@ -76,12 +76,14 @@ The one-shot local loop above remains available for deliberate changes to the ch
 
 Without measurement, a passing draft exits **2** (pending). To evaluate a candidate,
 first follow [the benchmark setup](docs/BENCHMARKS.md). Adding `--measure opencode`
-or another configured benchmark host runs live native and Creole sessions only
-after offline verification. It can spend up to **48 benchmark sessions per
-worktree** over two attempts. Missing telemetry or failed task checks stop the run
-immediately. A pair below either savings threshold can trigger one repair with
-a fresh comparison. Exit **0** requires every candidate to meet both thresholds,
-except in a dry run. Exit **1** means at least one candidate failed.
+or another configured host checks the plugin files before starting coding agents
+and runs live comparisons after offline verification.
+Each attempt compares Creole with native, Ponytail, i-have-adhd and Caveman.
+Two attempts can use **120 benchmark sessions per worktree**, plus any worker
+calls. Missing telemetry or a failed task stops measurement immediately.
+A tie or increase in tokens or USD can trigger one repair and a new comparison.
+Outside a dry run, exit **0** requires every candidate to beat all four baselines
+on both measures. Exit **1** means at least one candidate failed.
 
 Reports stay under each worktree's `benchmarks/results/`. Review the candidate
 and [attest its measurements](docs/BENCHMARKS.md#attest-and-verify) before release.

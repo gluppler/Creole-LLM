@@ -172,7 +172,7 @@ async function main(action) {
     if (initial) console.log('One-time approval for v2.1.0. Live savings unverified.');
     else {
       const { requireEvidence } = await import('./savings.mjs');
-      console.log('Verified', requireEvidence(), 'live pairs.');
+      console.log('Verified', requireEvidence(), 'matched runs against native and every comparison plugin.');
     }
     const { tag, asset } = await prepare(root, initial);
     if (initial) checkInitial(tag, asset);

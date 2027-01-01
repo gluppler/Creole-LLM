@@ -1,15 +1,16 @@
 import { createHash } from 'node:crypto';
 import { closeSync, cpSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { runLive } from './live.mjs';
+import { checkCodexProfile, checkPlugin, runLive } from './live.mjs';
 import { sourceHash } from './source.mjs';
 
 const root = join(import.meta.dirname, 'tasks');
 export const catalog = JSON.parse(readFileSync(join(root, 'manifest.json')));
 const tasks = new Map(catalog.tasks.map(t => [t.id, t]));
-const arms = Object.keys(catalog.arms);
+const defaults = Object.keys(catalog.arms);
+const arms = [...defaults, ...catalog.comparison_plugins];
 const hosts = catalog.arms['plain-compact'].hosts;
 
 export function hostClass(agent, adapter) {
@@ -23,7 +24,7 @@ export function hostClass(agent, adapter) {
 export function settings(host, arm, env = {}) {
   const form = hosts[host];
   const effective_env = {};
-  if (arm !== 'native') {
+  if (catalog.arms[arm]?.installed) {
     // Only record recognized settings. Never serialize the caller's environment.
     for (const key of ['LANGUAGE', 'WIKI', 'LANGUAGE_TIER', 'ACTIVATE_TOKENS', 'CODEX_MODE', 'MAX_WORDS',
       'HEADROOM_TOKENS', 'THRESHOLD_PERCENT', 'CONTEXT_WINDOW_TOKENS', 'WRITE_GUARD', 'FALLBACK', 'AUTO_COMPACT']) {
@@ -38,9 +39,10 @@ export function settings(host, arm, env = {}) {
   return info;
 }
 
-export function fixtureHash(dir) {
+export function fixtureHash(dir, files) {
+  if (!lstatSync(dir).isDirectory()) throw new Error('Expected a directory: ' + dir);
   const hash = createHash('sha256');
-  for (const file of readdirSync(dir, { recursive: true }).sort()) {
+  for (const file of files ?? readdirSync(dir, { recursive: true }).sort()) {
     const path = join(dir, file);
     const stat = lstatSync(path);
     if (stat.isDirectory()) continue;
@@ -68,7 +70,7 @@ function plan(argv) {
   const seed = Number(args.seed ?? 42);
   if (!Number.isSafeInteger(runs) || runs < 1 || !Number.isSafeInteger(seed) || args.seed === '')
     throw new Error('Expected positive integer --runs and integer --seed');
-  const selected = select(args.arms ?? arms.join(','), arms);
+  const selected = select(args.arms ?? defaults.join(','), arms);
   const ids = !args.tasks || args.tasks === 'all' ? [...tasks.keys()] : select(args.tasks, [...tasks.keys()]);
   for (const id of ids) {
     if (!/^[a-z0-9-]+$/.test(id) || fixtureHash(join(root, id)) !== tasks.get(id).sha256)
@@ -84,7 +86,7 @@ function plan(argv) {
       }
     }
   }
-  return { rows, out: args.out, dry: args['dry-run'] };
+  return { rows, selected, out: args.out, dry: args['dry-run'] };
 }
 
 function mock(task, oracle, cwd, row) {
@@ -96,7 +98,7 @@ function mock(task, oracle, cwd, row) {
     cost_usd: null, compactions: task.prompts.length - 1, wall_ms: 1 };
 }
 
-async function execute(row) {
+async function execute(row, peer) {
   if (row.status === 'unsupported') return { ...row, model: null };
   const task = tasks.get(row.task);
   const oracle = await import('./tasks/' + task.id + '/oracle.mjs');
@@ -104,21 +106,42 @@ async function execute(row) {
   const cwd = join(dir, 'work');
   try {
     cpSync(join(root, task.id, 'fixture'), cwd, { recursive: true });
-    const metrics = row.agent === 'mock' ? mock(task, oracle, cwd, row) : runLive(row, task.prompts, dir, cwd);
+    const metrics = row.agent === 'mock' ? mock(task, oracle, cwd, row) : runLive({ ...row, peer }, task.prompts, dir, cwd);
     return { ...row, ...metrics, ...oracle.check(cwd), status: 'ok' };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
+export function preparePlugins(agent, selected = ['creole', ...catalog.comparison_plugins]) {
+  if (agent === 'codex' && selected.some(arm => catalog.arms[arm]?.installed)) checkCodexProfile();
+  const files = agent === 'codex' || agent === 'agy' ? ['AGENTS.md'] : undefined;
+  const plugins = new Map();
+  for (const arm of selected) {
+    if (!catalog.comparison_plugins.includes(arm)) continue;
+    const base = process.env.CREOLE_BENCH_PLUGINS;
+    if (!base) throw new Error('Set CREOLE_BENCH_PLUGINS to the reviewed comparison plugins directory');
+    const dir = resolve(base, arm);
+    const hash = fixtureHash(dir, files);
+    checkPlugin(agent, arm, dir);
+    if ([...plugins.values()].some(plugin => plugin.hash === hash)) throw new Error('Duplicate comparison plugin: ' + arm);
+    const check = () => {
+      if (fixtureHash(dir, files) !== hash) throw new Error('Comparison plugin changed: ' + arm);
+    };
+    plugins.set(arm, { dir, hash, check });
+  }
+  return plugins;
+}
+
 export async function runBenchmark(argv, observe) {
-  const { rows, out, dry } = plan(argv);
+  const { rows, selected, out, dry } = plan(argv);
   if (dry) {
     for (const row of rows) console.log(JSON.stringify(row));
     return;
   }
-  if (rows[0].agent !== 'mock' && 'CI' in process.env) throw new Error('Live benchmarks are local only');
   const live = rows[0].agent !== 'mock';
+  if (live && 'CI' in process.env) throw new Error('Live benchmarks are local only');
+  const plugins = live ? preparePlugins(rows[0].agent, selected) : new Map();
   const candidate = live && sourceHash();
   const file = out ?? join(import.meta.dirname, 'results', Date.now() + '-' + process.pid + '.jsonl');
   mkdirSync(dirname(file), { recursive: true });
@@ -126,9 +149,13 @@ export async function runBenchmark(argv, observe) {
   try {
     for (const row of rows) {
       if (live) Object.assign(row, { source: 'live', candidate });
+      const plugin = plugins.get(row.arm);
+      if (plugin) row.plugin_hash = plugin.hash;
       let result;
       try {
-        result = await execute(row);
+        plugin?.check();
+        result = await execute(row, plugin?.dir);
+        plugin?.check();
       } catch (error) {
         writeFileSync(fd, JSON.stringify({ ...row, status: 'error', model: null, task_pass: 0 }) + '\n');
         throw error;

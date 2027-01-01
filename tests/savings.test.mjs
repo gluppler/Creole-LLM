@@ -10,30 +10,54 @@ import { evidence, sourceHash } from '../benchmarks/source.mjs';
 import { checkSavings, requireEvidence, verifyEvidence } from '../scripts/savings.mjs';
 
 const id = 'e'.repeat(64);
+const arms = ['native', 'creole', 'ponytail', 'i-have-adhd', 'caveman'];
 // Synthetic data exercises the boundary only. Ephemeral keys never enter a release.
 function examples(candidate = id) {
   const rows = [];
-  for (const { id: task } of catalog.tasks) for (const run of [1, 2, 3]) for (const arm of ['native', 'creole']) {
-    const native = arm === 'native';
+  for (const { id: task } of catalog.tasks) for (const run of [1, 2, 3]) for (const arm of arms) {
+    const creole = arm === 'creole';
     rows.push({ source: 'live', candidate, agent: 'opencode', model: 'fixture', observed_model: 'fixture',
+      ...(arms.indexOf(arm) >= 2 && { plugin_hash: createHash('sha256').update(arm).digest('hex') }),
       task, arm, run, seed: 42, ...settings('opencode', arm), status: 'ok', task_pass: 1, hard_constraint_violations: 0,
       session_hash: createHash('sha256').update(String(rows.length)).digest('hex'), compactions: 2,
-      input_tokens: native ? 1900 : 95, output_tokens: native ? 100 : 5, cache_read_tokens: 10,
-      total_tokens: native ? 2000 : 100, cost_usd: native ? 0.3 : 0.015 });
+      input_tokens: creole ? 1899 : 1900, output_tokens: 100, cache_read_tokens: 10,
+      total_tokens: creole ? 1999 : 2000, cost_usd: creole ? 0.29999999999999993 : 0.3 });
   }
   return rows;
 }
 
-test('both limits are inclusive for each run, no averaging or rounding near 95%', () => {
+test('a one-token and sub-cent reduction passes, a tie or loss against any baseline fails', () => {
   const rows = examples();
   assert.equal(checkSavings(rows, id), 12);
   rows[1].cost_usd = 0.000001;
-  rows.at(-1).cost_usd = 0.015000000000000001;
-  assert.throws(() => checkSavings(rows, id), /95%.*cost/);
-  rows.at(-1).cost_usd = 0.01;
-  rows.at(-1).total_tokens++;
-  rows.at(-1).output_tokens++;
-  assert.throws(() => checkSavings(rows, id), /95%.*tokens/);
+  for (const arm of arms.filter(a => a !== 'creole')) {
+    const base = rows.findLast(row => row.arm === arm);
+    for (const delta of [0, 1]) {
+      base.cost_usd = 0.29999999999999993 - delta / 100;
+      assert.throws(() => checkSavings(rows, id), new RegExp(arm + ' cost'));
+      base.cost_usd = 0.3;
+      base.total_tokens = 1999 - delta;
+      base.input_tokens = base.total_tokens - 100;
+      assert.throws(() => checkSavings(rows, id), new RegExp(arm + ' tokens'));
+      base.total_tokens = 2000;
+      base.input_tokens = 1900;
+    }
+  }
+});
+
+test('only complete comparisons against distinct, pinned plugins qualify', () => {
+  const rows = examples();
+  for (const arm of arms) {
+    assert.throws(() => checkSavings(rows.filter(r => r.arm !== arm), id), /Missing/);
+  }
+  for (const changes of [{ arm: 'plain-compact' }, { plugin_hash: undefined }, { plugin_hash: rows[3].plugin_hash },
+    { plugin_hash: 'a'.repeat(64) }]) {
+    const changed = examples();
+    Object.assign(changed[2], changes);
+    assert.throws(() => checkSavings(changed, id));
+  }
+  rows[0].plugin_hash = rows[2].plugin_hash;
+  assert.throws(() => checkSavings(rows, id));
 });
 
 test('missing, synthetic, unsupported, duplicated and failed sessions cannot satisfy a gate', () => {
@@ -42,7 +66,7 @@ test('missing, synthetic, unsupported, duplicated and failed sessions cannot sat
     { seed: 99 }, { host_class: 'command-hook' }, { plain_compact_form: null }, { effective_env: { CREOLE_LANGUAGE: 'off' } },
     { status: 'unsupported' }, { status: 'error' }, { task_pass: 0 }, { hard_constraint_violations: 1 }, { candidate: 'a'.repeat(64) },
     { session_hash: original[0].session_hash }, { session_hash: null }, { arm: 'native' }, { run: 7 }, { task: 'other' },
-    { cache_read_tokens: null }, { cache_read_tokens: 150 }, { input_tokens: 0 }, { total_tokens: 1 }, { cost_usd: null },
+    { cache_read_tokens: null }, { cache_read_tokens: original[1].input_tokens + 1 }, { input_tokens: 0 }, { total_tokens: 1 }, { cost_usd: null },
     { cost_usd: -1 }, { cost_usd: 0 }, { cost_usd: Infinity }]) {
     const rows = examples();
     Object.assign(rows[1], changes);
@@ -52,7 +76,7 @@ test('missing, synthetic, unsupported, duplicated and failed sessions cannot sat
   assert.throws(() => checkSavings(original, id), /compactions/);
   assert.throws(() => checkSavings(examples().slice(1), id), /Missing/);
   assert.throws(() => checkSavings(examples().filter(r => r.run !== 3), id), /three/);
-  assert.throws(() => checkSavings(examples().slice(6), id), /three/);
+  assert.throws(() => checkSavings(examples().slice(arms.length * 3), id), /three/);
   const missing = examples();
   missing[0].cost_usd = 0;
   assert.throws(() => checkSavings(missing, id), /USD/);
@@ -98,8 +122,11 @@ test('only the local signer can attach a passing report and raw extra fields sta
   const key = join(home, 'test.key'), file = join(home, 'measurements.jsonl');
   writeFileSync(key, privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 });
   const rows = examples(sourceHash(cwd));
-  writeFileSync(file, rows.map(row => JSON.stringify({ ...row, extra: 'private' })).join('\n'));
+  writeFileSync(file, rows.map(row => JSON.stringify({ ...row, cost_usd: null })).join('\n'));
   const run = (...args) => execFileSync(process.execPath, ['scripts/savings.mjs', ...args], { cwd, env, encoding: 'utf8', stdio: 'pipe' });
+  assert.throws(() => run('--check', file), e => e.status === 2 && /USD unknown/.test(e.stdout));
+  assert.throws(() => run('--sign', file, key), /reported USD cost required/);
+  writeFileSync(file, rows.map(row => JSON.stringify({ ...row, extra: 'private' })).join('\n'));
   assert.match(run('--sign', file, key), /PASS: 12/);
   assert.doesNotMatch(readFileSync(join(cwd, evidence), 'utf8'), /private/);
   env.CI = 'true';

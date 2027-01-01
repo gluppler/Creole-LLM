@@ -3,53 +3,81 @@
 `npm run verify` is offline. It checks the software and the grader. A separate
 `npm run savings` checks the signed measurements required for a release.
 
-Every native and Creole run must solve the same task with no hard-constraint
-violations. Each pair must use the same agent, observed model, host adapter, task,
-replicate and seed. Use defaults for both arms. Each arm needs its own session.
-Include at least three complete replicates of **all four** tasks, numbered from
-one, from the same checkout. The long task must record at least two compactions
-in each session. Both conditions must hold for **every pair**.
+Every matched run compares Creole with **native, Ponytail, i-have-adhd and
+Caveman**. Creole must use fewer total tokens and cost less in reported USD
+than **each** baseline for a release. Even a one-token reduction counts.
+A tie or loss in either metric fails, regardless of the average.
 
-- Creole total tokens (input including cache reads, plus output) times 20 must
-  be at most native total tokens.
-- Creole reported USD cost times 20 must be at most native reported USD cost.
+Each group uses the same checkout, agent, observed model, host adapter, task,
+replicate and seed. Keep default settings and start a new session for each arm.
+All five sessions must pass the same file checks with zero hard constraint
+violations. Include at least three replicates of all four tasks numbered from
+one. Each long session must record at least two compactions.
 
-No rounding or averaging rescues a failure. Missing charges, zero charges, mock
-rows, repeated sessions, unknown models and inconsistent totals fail. A provider's
-reported cost can differ from a subscription bill. This gate covers only the
-measured host, model and fixtures. It cannot guarantee a future session's cost.
+Total tokens count input including cache reads once, plus output. The statistics
+report shows `100 * (baseline total - Creole total) / baseline total` for each
+baseline over pairs reporting that metric. Positive means lower usage. The
+release check compares the raw values in each pair before rounding.
+A provider's reported cost can differ from a subscription bill.
+
+If all costs are explicitly null, `--check` can confirm token reductions and
+reports USD unknown with exit **2**. Missing rows, partial cost data, zero
+charges, synthetic data, reused sessions and inconsistent totals fail. Signing
+and release require verified positive charges for all sessions.
 
 ## Collect a comparison locally
 
-Start with a committed candidate or a reviewed local worktree. Run the dry plan
-first. Choose an installed agent and the exact model identifier its telemetry
-reports. Clear inherited `CREOLE_*` overrides. For Grok set
-`CREOLE_BENCH_ADAPTER=hooks` only after confirming the command hooks run. For
-Codex set `CREOLE_BENCH_CODEX_HOME` to a dedicated profile with trusted
-`hooks.json` for this checkout. Use only hook trust and equivalent model settings
-in its optional `config.toml`. Keep credentials, other hooks and plugins out of it.
-The runner uses fresh homes. Host trust tied to a path may require reconfiguration.
+Preview the order offline. The comparison plugins are opt-in. The default
+three-arm benchmark still includes `plain-compact`, a Creole setting that
+cannot substitute for an independent plugin.
 
 ```sh
-node benchmarks/run.mjs --agent opencode --arms native,creole --tasks all --runs 3 --seed 42 --dry-run
+arms=native,creole,ponytail,i-have-adhd,caveman
+node benchmarks/run.mjs --agent opencode --arms "$arms" --tasks all --runs 3 --seed 42 --dry-run
 ```
 
-Removing `--dry-run` calls your provider. A complete comparison starts 24 sessions,
-including long tasks and delegated work. It can use significant quota. Only proceed
-when the host exposes model, token, cache, compaction and cost telemetry. If a
-required value is unavailable, the comparison cannot qualify. Never fill gaps with
-estimates. Store results under the ignored `benchmarks/results/` directory.
+A full live comparison starts **60 sessions**, including long tasks and
+delegation. This can consume substantial quota. Check the host's telemetry
+before spending. Never fill gaps with prices or model names you inferred.
+
+Set `CREOLE_BENCH_PLUGINS` to a directory outside the checkout containing
+`ponytail/`, `i-have-adhd/` and `caveman/`. Supply reviewed, pinned versions
+of the matching host integrations. Keep credentials and unrelated files out.
+The runner never downloads plugins. It checks the selected entries before
+calling the provider and records a content hash for each plugin. The same
+plugin must keep its hash, and the three hashes must differ.
+
+| Host | Required entry inside each plugin directory |
+| --- | --- |
+| OpenCode V2 | A self-contained server plugin with `index.mjs` |
+| Grok | `plugin.json` naming the arm and `hooks/hooks.json` with a startup or prompt command hook. Set `CREOLE_BENCH_ADAPTER=hooks` after confirming the adapter. |
+| Codex | The plugin's published `AGENTS.md` instructions, loaded in an isolated Codex home |
+| Antigravity (`agy`) | The plugin's published `AGENTS.md` instructions, loaded in the task workspace |
+
+For instruction-based comparisons, only the `AGENTS.md` content is measured.
+Do not describe these as full-plugin results. If a plugin lacks a suitable
+integration, leave the comparison pending. Do not substitute another plugin
+or fabricate an entry. Codex also needs `CREOLE_BENCH_CODEX_HOME` pointing to
+an isolated profile with this checkout's `hooks/codex-hooks.json` as the trusted
+`hooks.json`. Its optional `config.toml` should contain only hook trust and
+equivalent model settings. Host trust tied to a path may need reconfiguration.
+
+Choose an installed agent and its exact reported model identifier. Clear
+Creole runtime overrides. For a release attempt, the following command stops
+at the first failed comparison, invalid session or unavailable charge.
 
 ```sh
 export CREOLE_BENCH_MODEL='provider/model'
-node benchmarks/run.mjs --agent opencode --arms native,creole --tasks all --runs 3 --seed 42 --out benchmarks/results/live.jsonl
+export CREOLE_BENCH_PLUGINS='/absolute/path/to/reviewed-plugins'
+npm run savings -- --measure opencode benchmarks/results/live.jsonl
 node benchmarks/stats.mjs benchmarks/results/live.jsonl --seed 42
 npm run savings -- --check benchmarks/results/live.jsonl
 ```
 
-Use a separate run with all three arms to study plain compaction. Keep it out of
-the two-arm release report. The statistics command reports all attempted pairs.
-A failed task can inform development but never passes the savings gate.
+For token-only research use the preview command with `--dry-run` replaced by
+`--out benchmarks/results/tokens.jsonl`. This runs the full plan even when
+charges are unavailable. The statistics report covers attempted pairs,
+including failed tasks. Always inspect task scores before interpreting it.
 
 ## Attest and verify
 
@@ -68,9 +96,10 @@ Retain the private key securely. Set the GitHub Actions repository variable
 to the variable and release workflow restricted to trusted maintainers.
 
 Review the source before running signing code. Confirm the host logs and billing
-records match the collected runs. Confirm native had no Creole, the candidate loaded
-the expected adapter, two parallel workers performed the delegation task and all
-usage including worker calls was counted. The file oracle checks the resulting
+records match the collected runs. Confirm native had no plugin and each other
+session loaded only its expected integration. Verify plugin sources, revisions
+and activation in the host logs. Confirm that two parallel workers performed
+the delegation task and that all worker usage was counted. The file oracle checks the resulting
 deltas. A signature attests to these observations. It cannot establish them from
 files alone. Do not sign if the host cannot demonstrate them.
 

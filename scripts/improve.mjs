@@ -1,13 +1,14 @@
 // Local only. The parent owns the pass criteria and never signs, merges or publishes a candidate.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { preparePlugins } from '../benchmarks/run.mjs';
 import { sourceHash } from '../benchmarks/source.mjs';
 import { readRows } from '../benchmarks/stats.mjs';
 import { redactSecrets } from '../lib/creole-graph.mjs';
 import { agentEnv, diffStat, env, executable, openWorktree, plan } from './local-loop.mjs';
-import { checkSavings } from './savings.mjs';
+import { checkSavings, measurementSessions } from './savings.mjs';
 import { RULES } from './sync-rules.mjs';
 
 function edit(job, prompt) {
@@ -60,20 +61,23 @@ function verify(cwd) {
 function measure(agent, cwd, attempt, candidate) {
   const file = join(cwd, 'benchmarks/results/improve-' + attempt + '.jsonl');
   const config = agentEnv(agent);
-  for (const key of ['CREOLE_BENCH_MODEL', 'CREOLE_BENCH_ADAPTER', 'CREOLE_BENCH_CODEX_HOME']) {
+  for (const key of ['CREOLE_BENCH_MODEL', 'CREOLE_BENCH_ADAPTER']) {
     if (process.env[key]) config[key] = process.env[key];
+  }
+  for (const key of ['CREOLE_BENCH_CODEX_HOME', 'CREOLE_BENCH_PLUGINS']) {
+    if (process.env[key]) config[key] = resolve(process.env[key]);
   }
   const run = spawnSync(process.execPath, ['scripts/savings.mjs', '--measure', agent, file],
     { cwd, env: config, encoding: 'utf8' });
   if (run.error) throw run.error;
   if (sourceHash(cwd) !== candidate) throw new Error('Candidate changed during measurement');
   if (run.status !== 0) {
-    const failure = run.stderr.match(/^FAIL: Below 95% savings: .+$/m);
+    const failure = run.stderr.match(/^FAIL: No reduction: .+$/m);
     if (failure) return failure[0];
     throw new Error(run.stderr.trim() || 'Measurement interrupted');
   }
-  const pairs = checkSavings(readRows(file), candidate);
-  console.log('Measured', pairs, 'passing pairs in', file, '- maintainer attestation required for release');
+  const groups = checkSavings(readRows(file), candidate);
+  console.log('Measured', groups, 'passing groups in', file, '- maintainer attestation required for release');
 }
 
 async function improve(job, host) {
@@ -95,7 +99,7 @@ async function improve(job, host) {
       if (candidate !== sourceHash(cwd)) throw new Error('Verification changed the candidate');
       if (!failure && host) failure = measure(host, cwd, attempt, candidate);
       if (!failure) {
-        if (!host) console.log('PENDING: offline checks passed, 95% live savings unverified:', cwd);
+        if (!host) console.log('PENDING: offline checks passed, live token and USD reductions unverified:', cwd);
         return;
       }
       if (attempt === 2) throw new Error(failure);
@@ -118,9 +122,10 @@ async function main() {
   const host = values.measure;
   if (host !== undefined) {
     if (!['codex', 'grok', 'opencode', 'agy'].includes(host)) throw new Error('Expected a live benchmark host');
-    console.log('Live comparison:', host, '- up to 48 paid sessions per candidate worktree');
-    if (!values['dry-run'] && (!executable(host) || !process.env.CREOLE_BENCH_MODEL))
-      throw new Error('Measurement requires ' + host + ' and CREOLE_BENCH_MODEL');
+    console.log('Live comparison:', host, '- up to', 2 * measurementSessions, 'benchmark sessions per candidate worktree');
+    if (!values['dry-run'] && (!executable(host) || !process.env.CREOLE_BENCH_MODEL || !process.env.CREOLE_BENCH_PLUGINS))
+      throw new Error('Measurement requires ' + host + ', CREOLE_BENCH_MODEL and CREOLE_BENCH_PLUGINS');
+    if (!values['dry-run']) preparePlugins(host);
   }
   if (values['dry-run']) return;
   const results = await Promise.allSettled(jobs.map(job => improve(job, host)));

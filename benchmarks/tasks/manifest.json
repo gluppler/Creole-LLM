@@ -14,6 +14,7 @@
       "unsupported_reason": "The active compaction path could not be classified."
     }
   },
+  "comparison_plugins": ["ponytail", "i-have-adhd", "caveman"],
   "tasks": [
     {
       "id": "short-bugfix",

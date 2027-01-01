@@ -377,10 +377,11 @@ npm run verify
 ```
 
 This runs offline. See [local improvement and release](CONTRIBUTING.md#run-a-bounded-improvement)
-and [what qualifies as a saving](docs/BENCHMARKS.md). The release policy requires
-at least 95% fewer total tokens and 95% lower reported USD cost in each matched
-pair. This is an acceptance threshold. The historical observations above do
-not meet it.
+and [what qualifies as a saving](docs/BENCHMARKS.md). For release, Creole must
+use fewer total tokens and cost less in reported USD than native, Ponytail,
+i-have-adhd and Caveman on every matched run. Any positive reduction counts.
+Ties fail. Token-only results can show progress but cannot qualify a release.
+The historical observations above lack the required matched runs.
 
 For a local benchmark file, run
 `node scripts/render-charts.mjs <file.jsonl> > comparison.svg` to plot paired

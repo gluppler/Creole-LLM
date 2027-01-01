@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { catalog, fixtureHash, hostClass, settings } from '../benchmarks/run.mjs';
-import { telemetry } from '../benchmarks/live.mjs';
+import { runLive, telemetry } from '../benchmarks/live.mjs';
 import { readRows, summarize } from '../benchmarks/stats.mjs';
 
 function temp(t) {
@@ -45,6 +45,86 @@ test('mock matrix matches dry run, interleaves every replicate and repeats byte 
   assert.equal(report.comparisons.length, 10);
   assert.equal(report.unmatched.length, 0);
   assert.ok(report.comparisons.every(c => c.n === (c.task ? 3 : 12) && c.metrics.total_tokens.ci95));
+});
+
+test('comparison plugins are explicit, need no fixtures for previews or mocks and ignore Creole overrides', t => {
+  const file = join(temp(t), 'rows');
+  const arms = ['ponytail', 'i-have-adhd', 'caveman'];
+  const args = ['benchmarks/run.mjs', '--tasks', 'short-bugfix', '--arms', arms.join(','), '--out', file];
+  const options = { encoding: 'utf8', env: { CI: '1', CREOLE_LANGUAGE: 'off' } };
+  const plan = execFileSync(process.execPath, [...args, '--agent', 'codex', '--dry-run'], options);
+  const rows = plan.trim().split('\n').map(JSON.parse);
+  assert.deepEqual(rows.map(row => row.arm).sort(), arms.sort());
+  for (const row of rows) assert.deepEqual(row.effective_env, {});
+  execFileSync(process.execPath, args, options);
+  assert.deepEqual(readRows(file).map(row => row.arm), rows.map(row => row.arm));
+});
+
+function comparison(t, agent, check) {
+  const dir = temp(t), peer = join(dir, 'ponytail'), file = join(dir, 'rows');
+  const env = { PATH: dir + delimiter + process.env.PATH, CREOLE_BENCH_PLUGINS: dir, CREOLE_BENCH_MODEL: 'test',
+    CREOLE_BENCH_ADAPTER: 'hooks', CREOLE_BENCH_CODEX_HOME: dir, CREOLE_LANGUAGE: 'off' };
+  mkdirSync(peer);
+  writeFileSync(join(dir, agent), `#!${process.execPath}
+    const assert = require('node:assert/strict'), fs = require('node:fs');
+    const env = process.env, peer = ${JSON.stringify(peer)};
+    assert.equal(env.CREOLE_LANGUAGE ?? env.PLUGIN_ROOT ?? env.PLUGIN_DATA, undefined);
+    ${check}
+    fs.writeFileSync('retry.json', '{"retries":2,"delayMs":250,"status":409}');
+    console.log('{"sessionID":"test","model":"test"}');
+  `, { mode: 0o755 });
+  const run = (arms = 'ponytail') => spawnSync(process.execPath,
+    ['benchmarks/run.mjs', '--agent', agent, '--tasks', 'short-bugfix', '--arms', arms, '--out', file], { env, encoding: 'utf8' });
+  return { dir, peer, file, run };
+}
+
+test('comparison plugins load only the selected local fixture in each fake CLI', t => {
+  for (const [agent, check] of Object.entries({
+    codex: `assert.equal(fs.readFileSync(env.CODEX_HOME + '/AGENTS.md', 'utf8'), 'peer');
+      for (const file of ['hooks.json', 'auth.json']) assert.ok(!fs.existsSync(env.CODEX_HOME + '/' + file));`,
+    agy: "assert.equal(fs.readFileSync('AGENTS.md', 'utf8'), 'peer');",
+    opencode: "assert.deepEqual(JSON.parse(env.OPENCODE_CONFIG_CONTENT), { plugins: [peer] });",
+    grok: "assert.equal(process.argv[process.argv.indexOf('--plugin-dir') + 1], peer);",
+  })) {
+    const { dir, peer, file, run } = comparison(t, agent, check);
+    for (const name of ['hooks.json', 'auth.json']) writeFileSync(join(dir, name), '{}');
+    writeFileSync(join(peer, 'AGENTS.md'), 'peer');
+    writeFileSync(join(peer, 'index.mjs'), 'export default {}');
+    writeFileSync(join(peer, 'plugin.json'), '{"name":"ponytail"}');
+    mkdirSync(join(peer, 'hooks'));
+    writeFileSync(join(peer, 'hooks/hooks.json'), '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo peer"}]}]}}');
+    const result = run();
+    assert.equal(result.status, 0, agent + result.stderr);
+    const [row] = readRows(file);
+    assert.equal(row.plugin_hash, fixtureHash(peer, ['codex', 'agy'].includes(agent) ? ['AGENTS.md'] : undefined));
+    assert.deepEqual(row.effective_env, {});
+    assert.ok(!JSON.stringify(row).includes(dir));
+  }
+});
+
+test('Codex rejects duplicate instructions and missing Creole hooks before starting a session', t => {
+  const { dir, peer, file, run } = comparison(t, 'codex', '');
+  writeFileSync(join(peer, 'AGENTS.md'), 'same instructions');
+  cpSync(peer, join(dir, 'caveman'), { recursive: true });
+  writeFileSync(join(dir, 'caveman/README.md'), 'different documentation');
+  assert.match(run('ponytail,caveman').stderr, /Duplicate comparison plugin/);
+  assert.match(run('creole,ponytail').stderr, /CREOLE_BENCH_CODEX_HOME/);
+  assert.ok(!existsSync(file));
+});
+
+test('comparison plugins fail preflight together and changed fixtures cannot produce a passing row', t => {
+  assert.throws(() => runLive({ arm: 'ponytail' }, []), /Missing comparison plugin/);
+  const { dir, peer, file, run } = comparison(t, 'opencode', "fs.writeFileSync(peer + '/index.mjs', 'changed');");
+  const arms = 'native,ponytail,caveman';
+  writeFileSync(join(peer, 'index.mjs'), 'export default {}');
+  assert.match(run(arms).stderr, /caveman/);
+  cpSync(peer, join(dir, 'caveman'), { recursive: true });
+  assert.match(run(arms).stderr, /Duplicate comparison plugin/);
+  writeFileSync(join(dir, 'caveman/index.mjs'), ' ');
+  assert.match(run(arms).stderr, /Empty comparison plugin/);
+  assert.ok(!existsSync(file));
+  assert.match(run().stderr, /Comparison plugin changed/);
+  assert.equal(readRows(file)[0].status, 'error');
 });
 
 test('host-specific plain-compact forms, actual settings and unsupported adapters stay separate', () => {

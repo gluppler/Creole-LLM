@@ -40,8 +40,9 @@ and deliberately corrupted variants. It measures the grader's coverage.
 [The harness](../benchmarks/run.mjs) verifies the [task hashes](../benchmarks/tasks/manifest.json),
 copies a fresh fixture for each arm and runs an external oracle. A seeded order
 interleaves arms in each replicate. [The report](../benchmarks/stats.mjs) pairs
-each Creole run with its native or plain-compact baseline in the same host class,
-model, form, task, run and seed. The [chart](../scripts/render-charts.mjs) shows
+each Creole run with native, plain compaction or a selected comparison plugin.
+Rows must share the candidate, host, model, form, task, run and seed. The report
+shows percent savings against each baseline. The [chart](../scripts/render-charts.mjs) shows
 the token difference from native. Negative values favor Creole. Synthetic counters
 test this path and provide no evidence of real savings.
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
@@ -68,6 +68,11 @@ test('improve refuses CI even on dry runs and previews both agents without chang
   assert.equal(plan.status, 0, plan.stderr);
   assert.match(plan.stdout, /codex/);
   assert.match(plan.stdout, /grok/);
+  assert.match(run('grok', '--measure', 'opencode', '--dry-run').stdout, /up to 120 benchmark sessions/);
+  assert.match(run('grok', '--measure', 'opencode').stderr, /CREOLE_BENCH_PLUGINS/);
+  env.CREOLE_BENCH_MODEL = 'test';
+  env.CREOLE_BENCH_PLUGINS = 'missing';
+  assert.match(run('codex', '--measure', 'grok').stderr, /missing.*ponytail/);
   assert.deepEqual(calls(), []);
   assert.equal(git('worktree', 'list'), trees);
   assert.equal(git('branch', '--list'), '* main');
@@ -114,20 +119,39 @@ for (const mode of ['protected', 'unchanged', 'fail']) {
   });
 }
 
-test('a missing charge stops the measured loop at the first session, before any retry', t => {
+function measured(t, cost) {
   const { run, env, calls, home } = fixture(t, 'ok');
   const meter = join(home, 'meter');
   env.CREOLE_BENCH_MODEL = 'test/model';
+  env.CREOLE_BENCH_PLUGINS = '..';
+  for (const arm of ['ponytail', 'i-have-adhd', 'caveman']) {
+    mkdirSync(join(home, arm));
+    writeFileSync(join(home, arm, 'index.mjs'), 'export default ' + JSON.stringify(arm));
+  }
   writeFileSync(join(home, 'opencode'), `#!/usr/bin/env node
     const { appendFileSync, writeFileSync } = require('node:fs');
     appendFileSync(${JSON.stringify(meter)}, '1');
     writeFileSync('retry.json', '{"retries":2,"delayMs":250,"status":409}');
-    console.log(JSON.stringify({sessionID:'session',model:'test/model',
+    console.log(JSON.stringify({sessionID:crypto.randomUUID(),model:'test/model',cost_usd:${JSON.stringify(cost)},
       usage:{input_tokens:40,cached_input_tokens:8,output_tokens:5}}));
   `, { mode: 0o755 });
   const result = run('grok', '--measure', 'opencode');
+  return { result, calls: calls().map(c => c.name), sessions: readFileSync(meter, 'utf8').length };
+}
+
+test('a missing charge stops the measured loop at the first session, before any retry', t => {
+  const { result, calls, sessions } = measured(t, null);
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /reported USD cost required/);
-  assert.equal(readFileSync(meter, 'utf8'), '1');
-  assert.deepEqual(calls().map(c => c.name), ['grok', 'npm']);
+  assert.equal(sessions, 1);
+  assert.deepEqual(calls, ['grok', 'npm']);
+});
+
+test('a tied comparison stops the first task and triggers only one repair', t => {
+  const { result, calls, sessions } = measured(t, 0.01);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /No reduction: short-bugfix\/1/);
+  assert.match(result.stderr, /No new candidate/);
+  assert.ok(sessions >= 2 && sessions <= 5);
+  assert.deepEqual(calls, ['grok', 'npm', 'grok']);
 });

@@ -27,14 +27,32 @@ test('paired estimates keep task weights fixed, include ties and count only repo
   assert.equal(pooled.wall_ms.delta, null);
 });
 
+test('plugin savings compare paired totals and omit percentages for missing or zero baselines', () => {
+  const [native, creole] = pair(1, -20);
+  const rows = [native, { ...creole, cost_usd: 1 },
+    { ...native, arm: 'ponytail', cost_usd: 2 },
+    { ...native, arm: 'i-have-adhd', total_tokens: 40, cost_usd: 0 },
+    { ...native, arm: 'caveman', total_tokens: 80 },
+    { ...creole, run: 2, total_tokens: 220 },
+    { ...native, run: 2, arm: 'ponytail', total_tokens: 300, cost_usd: 3 }];
+  const { comparisons } = summarize(rows);
+  const pooled = arm => comparisons.find(c => c.task === null && c.baseline === arm).savings_percent;
+  assert.deepEqual(pooled('native'), { total_tokens: 20, cost_usd: null });
+  assert.deepEqual(pooled('ponytail'), { total_tokens: 25, cost_usd: 50 });
+  assert.deepEqual(pooled('i-have-adhd'), { total_tokens: -100, cost_usd: null });
+  assert.deepEqual(pooled('caveman'), { total_tokens: 0, cost_usd: null });
+});
+
 test('do not pair across identities, runs, seeds or tasks, or silently overwrite a duplicate', () => {
   const [a, b] = pair(1, 1);
-  for (const key of ['agent', 'model', 'host_class', 'plain_compact_form', 'task', 'run', 'seed']) {
+  for (const key of ['agent', 'model', 'host_class', 'plain_compact_form', 'candidate', 'source', 'task', 'run', 'seed']) {
     const result = summarize([a, { ...b, [key]: typeof b[key] === 'number' ? 7 : 'different' }]);
     assert.equal(result.comparisons.length, 0, key);
     assert.equal(result.unmatched.length, 2, key);
   }
   assert.throws(() => summarize([a, a, b]), /Duplicate/);
+  const peer = { ...a, arm: 'ponytail', plugin_hash: 'a'.repeat(64) };
+  assert.throws(() => summarize([b, peer, { ...peer, run: 2, plugin_hash: 'b'.repeat(64) }]), /plugin changed/);
   assert.throws(() => summarize([{ ...a, seed: null }, b]), /pairing key/);
   assert.throws(() => summarize([a, { ...b, task_pass: 2 }]), /task_pass/);
 });
@@ -51,6 +69,7 @@ test('one pair per task cannot support pooled inference, and unsupported rows ke
   const report = JSON.parse(readFileSync(file + '.stats.json', 'utf8'));
   assert.equal(run(), markdown);
   assert.match(markdown, /pooled .*not powered/);
+  assert.match(markdown, /pooled .*total_tokens \| 2 \| 1 \| -1% \| not powered/);
   assert.match(markdown, /unknown adapter/);
   assert.equal(report.seed, -1);
   assert.equal(report.unsupported.length, 1);

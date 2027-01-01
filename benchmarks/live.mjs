@@ -3,13 +3,37 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { sumCosts } from './cost.mjs';
 import { loadUsers, sessionDir } from '../lib/creole-core.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 
-function argsFor({ agent, arm }, model, session, prompt, debug) {
-  const plugin = arm === 'native' ? [] : ['--plugin-dir', root];
+export function checkCodexProfile() {
+  const home = process.env.CREOLE_BENCH_CODEX_HOME;
+  const file = home && join(home, 'hooks.json');
+  const expected = JSON.parse(readFileSync(join(root, 'hooks/codex-hooks.json')));
+  if (!file || !existsSync(file) || !isDeepStrictEqual(JSON.parse(readFileSync(file)), expected))
+    throw new Error('Set CREOLE_BENCH_CODEX_HOME to a profile with hooks/codex-hooks.json from this checkout as hooks.json');
+}
+
+export function checkPlugin(agent, arm, dir) {
+  if (agent === 'grok') {
+    if (process.env.CREOLE_BENCH_ADAPTER !== 'hooks') throw new Error('Confirm the Grok adapter before measuring');
+    const { name } = JSON.parse(readFileSync(join(dir, 'plugin.json')));
+    const { hooks } = JSON.parse(readFileSync(join(dir, 'hooks/hooks.json')));
+    if (name !== arm || !['SessionStart', 'UserPromptSubmit'].some(event => hooks?.[event]?.some(group =>
+      group.hooks?.some(h => h.type === 'command' && h.command?.trim()))))
+      throw new Error('Expected a Grok plugin with command hooks: ' + arm);
+    return;
+  }
+  if (!['codex', 'agy', 'opencode'].includes(agent)) throw new Error('Unsupported comparison host: ' + agent);
+  const entry = join(dir, agent === 'opencode' ? 'index.mjs' : 'AGENTS.md');
+  if (!readFileSync(entry, 'utf8').trim()) throw new Error('Empty comparison plugin: ' + entry);
+}
+
+function argsFor({ agent, arm, peer }, model, session, prompt, debug) {
+  const plugin = arm === 'native' ? [] : ['--plugin-dir', peer ?? root];
   const resume = session ? ['--resume', session] : [];
   switch (agent) {
     case 'claude':
@@ -28,7 +52,7 @@ function argsFor({ agent, arm }, model, session, prompt, debug) {
   }
 }
 
-function environment({ agent, arm, effective_env }, home, cwd, model) {
+function environment({ agent, arm, effective_env, peer }, home, cwd, model) {
   mkdirSync(home);
   const env = { HOME: home, PATH: process.env.PATH, ...effective_env };
   const credentials = {
@@ -39,21 +63,24 @@ function environment({ agent, arm, effective_env }, home, cwd, model) {
   };
   for (const key of credentials[agent]) if (process.env[key]) env[key] = process.env[key];
   if (agent === 'codex') {
-    // Use the same isolated settings in both arms. Never copy sessions, credentials or grant hook trust.
+    // Use the same isolated settings in every arm. Never copy sessions, credentials or grant hook trust.
     const profile = process.env.CREOLE_BENCH_CODEX_HOME;
     env.CODEX_HOME = join(home, '.codex');
     mkdirSync(env.CODEX_HOME);
     if (profile && existsSync(join(profile, 'config.toml')))
       copyFileSync(join(profile, 'config.toml'), join(env.CODEX_HOME, 'config.toml'));
     if (arm === 'native') return env;
-    if (!profile || !existsSync(join(profile, 'hooks.json'))) throw new Error('Set CREOLE_BENCH_CODEX_HOME to an isolated profile with trusted Creole hooks');
+    if (peer) {
+      copyFileSync(join(peer, 'AGENTS.md'), join(env.CODEX_HOME, 'AGENTS.md'));
+      return env;
+    }
     copyFileSync(join(profile, 'hooks.json'), join(env.CODEX_HOME, 'hooks.json'));
     env.PLUGIN_ROOT = root;
     env.PLUGIN_DATA = join(home, 'data');
   }
   if (arm === 'native') return env;
-  if (agent === 'opencode') env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ plugins: [join(root, '.opencode/plugins/creole')] });
-  if (agent === 'agy' && effective_env.CREOLE_LANGUAGE !== 'off') copyFileSync(join(root, 'AGENTS.md'), join(cwd, 'AGENTS.md'));
+  if (agent === 'opencode') env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ plugins: [peer ?? join(root, '.opencode/plugins/creole')] });
+  if (agent === 'agy' && effective_env.CREOLE_LANGUAGE !== 'off') copyFileSync(join(peer ?? root, 'AGENTS.md'), join(cwd, 'AGENTS.md'));
   return env;
 }
 
@@ -136,6 +163,8 @@ export function telemetry(agent, text) {
 }
 
 export function runLive(row, prompts, dir, cwd) {
+  if (!row.peer && !['native', 'creole', 'plain-compact'].includes(row.arm))
+    throw new Error('Missing comparison plugin: ' + row.arm);
   const model = process.env.CREOLE_BENCH_MODEL;
   if (!model) throw new Error('Set CREOLE_BENCH_MODEL to the exact model to compare');
   const env = environment(row, join(dir, 'home'), cwd, model);
@@ -156,7 +185,7 @@ export function runLive(row, prompts, dir, cwd) {
       if (module !== (row.host_class === 'claude-module')) throw new Error('Claude adapter mismatch. Check CREOLE_BENCH_ADAPTER');
       if (module) turn.compactions = log.match(/creole-compaction \{/g)?.length ?? 0;
     }
-    if (row.agent === 'codex' && row.arm !== 'native') {
+    if (row.agent === 'codex' && env.PLUGIN_DATA) {
       const path = sessionDir(env.PLUGIN_DATA, turn.session);
       const users = path && loadUsers(path);
       if (users?.length !== i + 1 || users[i] !== prompt) throw new Error('Codex did not record this Creole prompt');
