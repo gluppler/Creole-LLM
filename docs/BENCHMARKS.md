@@ -69,6 +69,12 @@ an isolated profile with this checkout's `hooks/codex-hooks.json` as the trusted
 `hooks.json`. Its optional `config.toml` should contain only hook trust and
 equivalent model settings. Host trust tied to a path may need reconfiguration.
 
+When Codex omits the model from CLI output, the runner checks the session's
+saved response records in the isolated profile. Each turn's input, cached
+input, output and total must match the CLI. The responses must name one
+model and have distinct IDs. Compactions need distinct window IDs. Saved
+records stay local. A model name and token counts cannot establish USD cost.
+
 Choose an installed agent and its exact reported model identifier. Clear
 Creole runtime overrides. For a release attempt, the following command stops
 at the first failed comparison, invalid session or unavailable charge.

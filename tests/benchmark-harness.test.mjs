@@ -226,6 +226,46 @@ test('live telemetry rejects mixed sessions, model changes and inconsistent meas
   assert.equal(missing.observed_model, null);
 });
 
+test('Codex observes the response model only when every resumed turn matches CLI usage', t => {
+  const usage = { input_tokens: 10, cached_input_tokens: 5, output_tokens: 3, total_tokens: 13 };
+  const record = (turn_id, response_id, overrides) => ({ type: 'token_usage_record', payload: {
+    thread_id: 'abc', session_id: 'abc', turn_id, response_id, model: 'actual', usage, ...overrides,
+  } });
+  const first = record('a', 'one'), second = record('a', 'two'), last = record('b', 'three');
+  const replay = (records, compactions) => {
+    const lines = [{ type: 'session_meta', payload: { id: 'abc' } }, ...records].map(r => JSON.stringify(r)).join('\n');
+    const { dir, env } = comparison(t, 'codex', `
+      const path = env.CODEX_HOME + '/sessions/2026/12/01';
+      fs.mkdirSync(path, { recursive: true });
+      const resumed = process.argv.includes('resume');
+      if (resumed) fs.writeFileSync(path + '/rollout-test-abc.jsonl', ${JSON.stringify(lines)});
+      console.log(JSON.stringify({ type: 'thread.started', thread_id: 'abc' }));
+      console.log(JSON.stringify({ type: 'turn.completed', compactions: resumed ? null : ${compactions}, usage: resumed ? ${JSON.stringify(usage)}
+        : { input_tokens: 20, cached_input_tokens: 10, output_tokens: 6 } }));
+      return;
+    `);
+    return spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { runLive } from './benchmarks/live.mjs';
+      const dir = process.argv[1];
+      console.log(JSON.stringify(runLive({ agent: 'codex', arm: 'native' }, ['one', 'two'], dir, dir)));
+    `, dir], { env, encoding: 'utf8' });
+  };
+  const compacted = window_id => ({ type: 'compacted', payload: { window_id } });
+  const result = replay([first, second, compacted('A'), last, compacted('B')]);
+  assert.equal(result.status, 0, result.stderr);
+  const row = JSON.parse(result.stdout);
+  assert.equal(row.model, 'test');
+  assert.equal(row.observed_model, 'actual');
+  assert.equal(row.total_tokens, 39);
+  assert.equal(row.cost_usd, null);
+  assert.equal(row.compactions, 2);
+  assert.match(replay([first, second, last], 1).stderr, /Invalid Codex usage records/);
+  for (const records of [[first, second], [first, last, second], [first, record('b', 'two'), last], [first, first, last],
+    [first, second, compacted('A'), last, compacted('A')], [first, second, last, compacted('')],
+    [first, second, record('b', 'three', { model: 'other' })], [first, second, record('b', 'three', { thread_id: 'other' })]])
+    assert.match(replay(records).stderr, /Invalid Codex usage records/);
+});
+
 test('OpenCode counts each step once and keeps missing step costs unknown', () => {
   const part = { sessionID: 's', providerID: 'p', modelID: 'm', tokens: {
     input: 10, output: 2, reasoning: 1, cache: { read: 5, write: 3 }, total: 21,

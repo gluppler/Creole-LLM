@@ -1,8 +1,8 @@
 // Local CLI invocations only. The raw transcript and credentials never enter the results.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { sumCosts } from './cost.mjs';
 import { loadUsers, sessionDir } from '../lib/creole-core.mjs';
@@ -114,11 +114,68 @@ function counts(input, output, cache, total, cost) {
   };
 }
 
+const tokenFields = ['input_tokens', 'output_tokens', 'cache_read_tokens', 'total_tokens'];
+
 function aggregate(rows) {
   const totals = {};
-  for (const key of ['input_tokens', 'output_tokens', 'cache_read_tokens', 'total_tokens', 'cost_usd'])
+  for (const key of [...tokenFields, 'cost_usd'])
     totals[key] = sum(rows.map(r => r[key]), key === 'cost_usd');
   return totals;
+}
+
+// Codex exec can omit the model and compactions. Reconcile each turn with its saved responses.
+function codexRollout(home, turns) {
+  const session = turns[0].session;
+  const invalid = new Error('Invalid Codex usage records');
+  try {
+    for (const path of [dirname(dirname(home)), dirname(home), home])
+      if (!lstatSync(path).isDirectory()) throw invalid;
+    let dirs = [home];
+    const children = match => dirs.flatMap(dir => readdirSync(dir, { withFileTypes: true })
+      .filter(match).map(entry => join(dir, entry.name)));
+    for (const pattern of [/^sessions$/, /^\d{4}$/, /^\d\d$/, /^\d\d$/])
+      dirs = children(e => e.isDirectory() && pattern.test(e.name));
+    const files = children(e => e.isFile() && e.name.startsWith('rollout-') && e.name.endsWith('-' + session + '.jsonl'));
+    if (!files.length) return null;
+    if (files.length !== 1) throw invalid;
+    const text = readFileSync(files[0], { encoding: 'utf8', flag: constants.O_RDONLY | constants.O_NOFOLLOW });
+    const responses = new Set(), windows = new Set(), groups = new Map();
+    let model, currentTurn, started = false;
+    for (const line of text.trimEnd().split('\n')) {
+      const { type, payload } = JSON.parse(line);
+      if (type === 'session_meta') {
+        if (payload.id !== session) throw invalid;
+        started = true;
+      }
+      if (!started) throw invalid;
+      if (type === 'compacted') {
+        const id = payload.window_id;
+        if (typeof id !== 'string' || !id.trim() || windows.has(id)) throw invalid;
+        windows.add(id);
+      }
+      if (type !== 'token_usage_record') continue;
+      const { thread_id, session_id, turn_id, response_id, usage } = payload;
+      if (thread_id !== session || session_id !== session || responses.has(response_id) ||
+        ![turn_id, response_id, payload.model].every(v => typeof v === 'string' && v.trim())) throw invalid;
+      responses.add(response_id);
+      model = single('models', [model, payload.model]);
+      if (turn_id !== currentTurn) {
+        if (groups.has(turn_id)) throw invalid;
+        groups.set(turn_id, []);
+        currentTurn = turn_id;
+      }
+      if (usage.total_tokens == null) throw invalid;
+      groups.get(turn_id).push(counts(usage.input_tokens, usage.output_tokens, usage.cached_input_tokens, usage.total_tokens));
+    }
+    if (groups.size !== turns.length || windows.size < sum(turns.map(t => t.compactions ?? 0))) throw invalid;
+    for (const [i, rows] of [...groups.values()].entries()) {
+      const totals = aggregate(rows);
+      if (tokenFields.some(k => totals[k] == null || totals[k] !== turns[i][k])) throw invalid;
+    }
+    return { model, compactions: windows.size };
+  } catch {
+    throw invalid; // Parser and filesystem errors can expose private transcript text or session paths.
+  }
 }
 
 export function telemetry(agent, text) {
@@ -193,11 +250,13 @@ export function runLive(row, prompts, dir, cwd) {
     turns.push(turn);
   }
   const session = turns[0].session;
-  const observed = single('models', turns.map(t => t.observed_model));
+  const rollout = row.agent === 'codex' && session ? codexRollout(env.CODEX_HOME, turns) : null;
+  const observed = single('models', [rollout?.model, ...turns.map(t => t.observed_model)]);
+  const compactions = single('compactions', [rollout?.compactions, sum(turns.map(t => t.compactions))]);
   return {
     model, wall_ms: Math.round(performance.now() - start),
-    observed_model: turns.every(t => t.observed_model) ? observed : null,
+    observed_model: rollout || turns.every(t => t.observed_model) ? observed : null,
     session_hash: session ? createHash('sha256').update(session).digest('hex') : null,
-    ...aggregate(turns), compactions: sum(turns.map(t => t.compactions)),
+    ...aggregate(turns), compactions,
   };
 }
