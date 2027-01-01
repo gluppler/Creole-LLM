@@ -14,7 +14,7 @@ compacts the conversation, shares the session graph with subagents or stores it
 
 ## Work on this repository
 
-1. [README.md](README.md) says what Creole does; [INSTALL.md](INSTALL.md) covers every harness.
+1. Start with the [architecture map](docs/ARCHITECTURE.md), [README](README.md) and [install guide](INSTALL.md).
 2. Keep evidence separate from claims: a passing deterministic test is not a
    live-host or benchmark result. Run the checks below before proposing a change.
 3. To change behavior, change the skill first; the adapters stay thin.
@@ -36,5 +36,24 @@ compacts the conversation, shares the session graph with subagents or stores it
 | Tests | `tests/`; language fixtures in `experiments/language/` |
 | Thesis material | `thesis/` |
 
-Checks: `npm test` (CI runs it on Node 22, 24 and 26). After editing the skill's
-Language section, run `node scripts/sync-rules.mjs`.
+Run `npm run verify` on Node 22.18 or later. CI checks Node 22, 24 and 26.
+After editing the skill's Language section, run `node scripts/sync-rules.mjs`.
+The offline checks include `npm pack --dry-run` and reject local results or thesis files.
+
+## Try one change locally
+
+```sh
+node scripts/local-loop.mjs --agent codex --prompt /path/to/prompt.md --dry-run
+```
+
+Use `codex`, `opencode`, `grok` or `agy`. Review
+[the command arguments](scripts/local-loop.agents.json) and the prompt first.
+Removing `--dry-run` invokes a real agent and can spend your quota. OpenCode's
+`--auto` and Grok's `--always-approve` can approve tool actions automatically.
+A worktree isolates changes to tracked files. It shares Git metadata and cannot
+contain a hostile prompt. Use a trusted prompt in a disposable environment.
+
+A real run starts from the committed HEAD on a new branch. Inspect the printed
+worktree, diff and verification report. A successful agent exit alone does not
+show that a requested file was written. The driver leaves the worktree for review
+and never pushes, opens pull requests, merges or publishes. It refuses to run in CI.

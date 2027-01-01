@@ -1,0 +1,6 @@
+{
+  "codex": ["codex", "exec", "--sandbox", "workspace-write", "{prompt}"],
+  "opencode": ["opencode", "run", "--auto", "{prompt}"],
+  "grok": ["grok", "--no-auto-update", "-p", "{prompt}", "--always-approve"],
+  "agy": ["agy", "-p", "{prompt}"]
+}

@@ -92,3 +92,8 @@ secrets*
 !/tests/multi-agent.test.mjs
 !/tests/verify-script.test.mjs
 !/tests/cli-and-charts.test.mjs
+
+# Contributor tools and documentation
+!/docs/
+!/.gitattributes
+!/tests/repo-structure.test.mjs
