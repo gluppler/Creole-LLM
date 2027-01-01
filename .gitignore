@@ -99,3 +99,5 @@ secrets*
 !/tests/repo-structure.test.mjs
 !/tests/savings.test.mjs
 !/tests/improve.test.mjs
+!/tests/version.test.mjs
+!/tests/release.test.mjs

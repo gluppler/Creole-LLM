@@ -86,3 +86,48 @@ except in a dry run. Exit **1** means at least one candidate failed.
 Reports stay under each worktree's `benchmarks/results/`. Review the candidate
 and [attest its measurements](docs/BENCHMARKS.md#attest-and-verify) before release.
 Never expose a signing key to an agent.
+
+## Release from main
+
+The [workflow](.github/workflows/test.yml) runs `npm run verify` on pull requests
+and pushes to `main`. Normal jobs need no model credentials. The existing Claude
+CLI validator is optional and runs only when the repository variable
+`CREOLE_VALIDATE_CLAUDE` is `true` on the Node 24 job.
+
+Only a successful push to `main` can enter the release job. The repository needs
+Actions permission to write contents and a trusted
+[`CREOLE_BENCHMARK_PUBLIC_KEY`](docs/BENCHMARKS.md#attest-and-verify). The
+preparation step verifies the signed report against the checkout before staging
+a package. A missing or stale report blocks the release before any tag is created.
+Only the publication step receives the write token. No job publishes to npm.
+
+The most recent change to the top-level `package.json` version establishes a
+stable version. For each subsequent first-parent commit, including merge commits,
+the release number advances once in chronological order.
+
+| Commit on main | Increment from `2.1.3` |
+| --- | --- |
+| `feat!:`, `fix(scope)!:` or a `BREAKING CHANGE:` footer | `3.0.0` |
+| `feat:` or `feat(scope):` | `2.2.0` |
+| Other messages | `2.1.4` |
+
+Use the intended change type in the squash or merge subject. A push with
+multiple commits can skip numbers. The [numbering code](scripts/version.mjs)
+uses full history so job completion order and retries cannot change a SHA's number.
+An explicit version change must update the versioned host manifests and skill
+metadata together and advance past earlier reachable stable tags.
+
+Preview a clean committed tree with `node scripts/release.mjs --dry-run`. This
+builds a temporary package without checking measurements or contacting GitHub.
+The [tag](https://docs.github.com/en/rest/git/refs#create-a-reference) always
+points at the tested push SHA. Source files keep the version at the start of the
+line. The attached `creole-llm-X.Y.Z.tgz` contains the calculated version in
+`package.json`, the versioned plugins and the skill. Install that asset when the
+exact release number matters.
+
+Publication [creates a draft](https://docs.github.com/en/rest/releases/releases#create-a-release),
+[uploads the package](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset),
+checks the SHA-256 digest and tag again, then publishes. Rerun the failed job for
+an interrupted upload. It clears only an empty GitHub `starter` placeholder of
+the expected name on its own draft. A matching published release is left alone. A tag pointing
+elsewhere, a foreign draft or a mismatched upload stops the job for inspection.

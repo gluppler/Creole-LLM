@@ -1,7 +1,10 @@
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, sep } from 'node:path';
+import { skillMetadata } from '../lib/creole-graph.mjs';
 
-function* manifests(root, dir = '') {
+export const stableVersion = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/;
+
+export function* manifests(root, dir = '') {
   for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
     const { name } = entry;
     const file = join(dir, name);
@@ -28,7 +31,10 @@ export function checkManifests(root) {
   root = realpathSync(root);
   const read = file => JSON.parse(readFileSync(join(root, file), 'utf8'));
   const { version } = read('package.json');
-  if (!/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(version)) throw new Error('Invalid package version');
+  if (typeof version !== 'string' || !stableVersion.test(version)) throw new Error('Invalid package version');
+  const skill = join(root, 'skills/creole/SKILL.md');
+  if (existsSync(skill) && skillMetadata(readFileSync(skill, 'utf8')).version !== version)
+    throw new Error('SKILL.md version differs from package.json');
   function check(path, dir = root) {
     if (!path || isAbsolute(path) || path.split(/[\\/]/).includes('..')) throw new Error(`invalid relative path: ${path}`);
     const target = realpathSync(join(dir, path));

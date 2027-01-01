@@ -54,3 +54,15 @@ node scripts/render-charts.mjs benchmarks/results/example.jsonl > benchmarks/res
 ```
 
 Raw results are ignored. The harness and thesis stay outside the npm package.
+
+## From a proposal to a release
+
+[The local loop](../scripts/local-loop.mjs) hands one literal prompt to one CLI.
+[Improvement mode](../scripts/improve.mjs) uses one worktree per candidate,
+checks the allowed changes, runs verification and feeds a bounded failure
+report back once. Neither mode runs in CI. A [signed comparison](BENCHMARKS.md)
+binds measured runs to the candidate file contents. The
+[release job](../.github/workflows/test.yml) checks this evidence and
+[prepares the release](../scripts/release.mjs) before it can write a tag.
+
+See [the contributor guide](../CONTRIBUTING.md) for the commands and version policy.

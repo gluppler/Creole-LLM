@@ -376,7 +376,13 @@ only in its data folder, and `/creole compress` rewrites only the file you name.
 npm run verify
 ```
 
-This runs offline. For a local benchmark file, run
+This runs offline. See [local improvement and release](CONTRIBUTING.md#run-a-bounded-improvement)
+and [what qualifies as a saving](docs/BENCHMARKS.md). The release policy requires
+at least 95% fewer total tokens and 95% lower reported USD cost in each matched
+pair. This is an acceptance threshold. The historical observations above do
+not meet it.
+
+For a local benchmark file, run
 `node scripts/render-charts.mjs <file.jsonl> > comparison.svg` to plot paired
 token differences from native with 95% bootstrap intervals. Keep these charts
 separate from the published observations above.
