@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { runLive } from './live.mjs';
+import { sourceHash } from './source.mjs';
 
 const root = join(import.meta.dirname, 'tasks');
 export const catalog = JSON.parse(readFileSync(join(root, 'manifest.json')));
@@ -15,6 +16,7 @@ export function hostClass(agent, adapter) {
   if (agent === 'mock' || (agent === 'claude' && adapter === 'module')) return 'claude-module';
   if (['codex', 'cursor', 'qoder'].includes(agent) || (['claude', 'grok'].includes(agent) && adapter === 'hooks'))
     return 'command-hook';
+  if (agent === 'agy') return 'instruction';
   return ['omp', 'pi', 'opencode'].includes(agent) ? agent : 'unknown';
 }
 
@@ -116,11 +118,14 @@ async function main() {
     return;
   }
   if (rows[0].agent !== 'mock' && 'CI' in process.env) throw new Error('Live benchmarks are local only');
+  const live = rows[0].agent !== 'mock';
+  const candidate = live && sourceHash();
   const file = out ?? join(import.meta.dirname, 'results', Date.now() + '-' + process.pid + '.jsonl');
   mkdirSync(dirname(file), { recursive: true });
   const fd = openSync(file, 'wx', 0o600);
   try {
     for (const row of rows) {
+      if (live) Object.assign(row, { source: 'live', candidate });
       let result;
       try {
         result = await execute(row);
@@ -134,6 +139,7 @@ async function main() {
   } finally {
     closeSync(fd);
   }
+  if (live && candidate !== sourceHash()) throw new Error('Candidate changed during benchmarking');
   console.log(rows.length + ' records in ' + file);
 }
 

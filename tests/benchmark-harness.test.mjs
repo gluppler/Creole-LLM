@@ -115,3 +115,29 @@ test('count cache reads once, distinguish unavailable costs and fail on CLI erro
   assert.equal(claude.cost_usd, 0.02);
   assert.throws(() => telemetry('codex', '{"type":"turn.failed"}'), /error/);
 });
+
+test('live telemetry rejects mixed sessions, model changes and inconsistent measurements', () => {
+  const parse = (...events) => telemetry('codex', events.map(e => JSON.stringify(e)).join('\n'));
+  assert.throws(() => parse({ thread_id: 'a' }, { thread_id: 'b' }), /sessions/);
+  assert.throws(() => parse({ model: 'a' }, { model: 'b' }), /models/);
+  for (const usage of [{ input_tokens: -1 }, { output_tokens: 0.5 }, { total_tokens: '10' },
+    { input_tokens: 5, cached_input_tokens: 6 }, { input_tokens: 3, output_tokens: 4, total_tokens: 6 }])
+    assert.throws(() => parse({ usage }));
+  assert.throws(() => parse({ cost_usd: -1 }));
+  const missing = parse({ usage: { input_tokens: null, output_tokens: 1 } });
+  assert.equal(missing.total_tokens, null);
+  assert.equal(missing.observed_model, null);
+});
+
+test('OpenCode counts each step once and keeps missing step costs unknown', () => {
+  const part = { sessionID: 's', providerID: 'p', modelID: 'm', tokens: {
+    input: 10, output: 2, reasoning: 1, cache: { read: 5, write: 3 }, total: 21,
+  } };
+  const step = cost => JSON.stringify({ type: 'step_finish', part: { ...part, cost } });
+  const result = telemetry('opencode', step(0.02) + '\n' + step(null));
+  assert.equal(result.observed_model, 'p/m');
+  assert.equal(result.session, 's');
+  assert.equal(result.cost_usd, null);
+  assert.equal(result.total_tokens, 42);
+  assert.throws(() => telemetry('opencode', step(-1) + '\n' + step(2)));
+});

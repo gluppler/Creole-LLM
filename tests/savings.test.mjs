@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { catalog, settings } from '../benchmarks/run.mjs';
+import { evidence, sourceHash } from '../benchmarks/source.mjs';
+import { checkSavings, requireEvidence, verifyEvidence } from '../scripts/savings.mjs';
+
+const id = 'e'.repeat(64);
+// Synthetic data exercises the boundary only. Ephemeral keys never enter a release.
+function examples(candidate = id) {
+  const rows = [];
+  for (const { id: task } of catalog.tasks) for (const run of [1, 2, 3]) for (const arm of ['native', 'creole']) {
+    const native = arm === 'native';
+    rows.push({ source: 'live', candidate, agent: 'opencode', model: 'fixture', observed_model: 'fixture',
+      task, arm, run, seed: 42, ...settings('opencode', arm), status: 'ok', task_pass: 1, hard_constraint_violations: 0,
+      session_hash: createHash('sha256').update(String(rows.length)).digest('hex'), compactions: 2,
+      input_tokens: native ? 1900 : 95, output_tokens: native ? 100 : 5, cache_read_tokens: 10,
+      total_tokens: native ? 2000 : 100, cost_usd: native ? 0.3 : 0.015 });
+  }
+  return rows;
+}
+
+test('both limits are inclusive for each run, no averaging or rounding near 95%', () => {
+  const rows = examples();
+  assert.equal(checkSavings(rows, id), 12);
+  rows[1].cost_usd = 0.000001;
+  rows.at(-1).cost_usd = 0.015000000000000001;
+  assert.throws(() => checkSavings(rows, id), /95%.*cost/);
+  rows.at(-1).cost_usd = 0.01;
+  rows.at(-1).total_tokens++;
+  rows.at(-1).output_tokens++;
+  assert.throws(() => checkSavings(rows, id), /95%.*tokens/);
+});
+
+test('missing, synthetic, unsupported, duplicated and failed sessions cannot satisfy a gate', () => {
+  const original = examples();
+  for (const changes of [{ source: 'mock' }, { agent: 'mock' }, { observed_model: null }, { model: 'other' },
+    { seed: 99 }, { host_class: 'command-hook' }, { plain_compact_form: null }, { effective_env: { CREOLE_LANGUAGE: 'off' } },
+    { status: 'unsupported' }, { status: 'error' }, { task_pass: 0 }, { hard_constraint_violations: 1 }, { candidate: 'a'.repeat(64) },
+    { session_hash: original[0].session_hash }, { session_hash: null }, { arm: 'native' }, { run: 7 }, { task: 'other' },
+    { cache_read_tokens: null }, { cache_read_tokens: 150 }, { input_tokens: 0 }, { total_tokens: 1 }, { cost_usd: null },
+    { cost_usd: -1 }, { cost_usd: 0 }, { cost_usd: Infinity }]) {
+    const rows = examples();
+    Object.assign(rows[1], changes);
+    assert.throws(() => checkSavings(rows, id), JSON.stringify(changes));
+  }
+  original.find(r => r.task === 'long-session-compaction').compactions = 1;
+  assert.throws(() => checkSavings(original, id), /compactions/);
+  assert.throws(() => checkSavings(examples().slice(1), id), /Missing/);
+  assert.throws(() => checkSavings(examples().filter(r => r.run !== 3), id), /three/);
+  assert.throws(() => checkSavings(examples().slice(6), id), /three/);
+  const missing = examples();
+  missing[0].cost_usd = 0;
+  assert.throws(() => checkSavings(missing, id), /USD/);
+});
+
+test('release evidence binds a trusted signer and exact file content, including untracked additions', t => {
+  const root = mkdtempSync(join(tmpdir(), 'creole-savings-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q', root]);
+  const pkg = join(root, 'package.json');
+  writeFileSync(pkg, '{}');
+  mkdirSync(join(root, 'benchmarks'));
+  assert.throws(() => requireEvidence(root), /Missing/);
+  const candidate = sourceHash(root);
+  const rows = examples(candidate);
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const key = publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+  const signature = sign(null, Buffer.from(JSON.stringify({ schema: 'creole-live-1', rows })), privateKey).toString('base64');
+  const report = { rows, signature };
+  writeFileSync(join(root, evidence), JSON.stringify(report));
+  assert.equal(requireEvidence(root, key), 12);
+  assert.throws(() => verifyEvidence(report, '', candidate), /PUBLIC_KEY/);
+  assert.throws(() => verifyEvidence({ ...report, signature: '' }, key, candidate), /signature/);
+  rows[0].cost_usd++;
+  assert.throws(() => verifyEvidence(report, key, candidate), /signature/);
+  writeFileSync(pkg, '{"name":"other"}');
+  assert.throws(() => requireEvidence(root, key), /stale/);
+  writeFileSync(pkg, '{}');
+  writeFileSync(join(root, 'new.mjs'), 'changed');
+  assert.throws(() => requireEvidence(root, key), /stale/);
+});
+
+test('only the local signer can attach a passing report and raw extra fields stay private', t => {
+  const home = mkdtempSync(join(tmpdir(), 'creole-sign-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const cwd = join(home, 'repo');
+  for (const path of ['package.json', 'scripts/savings.mjs', 'lib', 'benchmarks/run.mjs', 'benchmarks/live.mjs',
+    'benchmarks/source.mjs', 'benchmarks/stats.mjs', 'benchmarks/tasks/manifest.json'])
+    cpSync(path, join(cwd, path), { recursive: true });
+  execFileSync('git', ['init', '-q', cwd]);
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const env = { PATH: process.env.PATH, HOME: home, CREOLE_BENCHMARK_PUBLIC_KEY: publicKey.export({ format: 'der', type: 'spki' }).toString('base64') };
+  const key = join(home, 'test.key'), file = join(home, 'measurements.jsonl');
+  writeFileSync(key, privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 });
+  const rows = examples(sourceHash(cwd));
+  writeFileSync(file, rows.map(row => JSON.stringify({ ...row, extra: 'private' })).join('\n'));
+  const run = (...args) => execFileSync(process.execPath, ['scripts/savings.mjs', ...args], { cwd, env, encoding: 'utf8', stdio: 'pipe' });
+  assert.match(run('--sign', file, key), /PASS: 12/);
+  assert.doesNotMatch(readFileSync(join(cwd, evidence), 'utf8'), /private/);
+  env.CI = 'true';
+  assert.throws(() => run('--sign', file, key), /Local only/);
+  assert.match(run(), /PASS: 12/);
+});
