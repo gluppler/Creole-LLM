@@ -162,7 +162,7 @@ test('block: the codebase map, labeled as data and not instructions; a hostile f
 function hooks(base, cwd, env, sid = 's1') {
   const transcript = join(base, `${sid}.jsonl`);
   const call = (event, extra = {}) => handle({ session_id: sid, transcript_path: transcript, hook_event_name: event, cwd, ...extra }, env);
-  const usage = (n) => writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { model: 'claude-opus-5-5', usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: n, output_tokens: 9 } } })}\n`);
+  const usage = (n) => writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { content: 'Read src/args.rs', model: 'claude-opus-5-5', usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: n, output_tokens: 9 } } })}\n`);
   const context = (r) => r?.hookSpecificOutput?.additionalContext ?? '';
   return { call, usage, start: (source) => context(call('SessionStart', { source })) };
 }

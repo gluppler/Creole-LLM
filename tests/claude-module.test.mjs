@@ -1197,6 +1197,51 @@ test('module: another window or model resets the base, which the next measuremen
   assert.equal(envs.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW'), String(120000 + 40000 + 33000));
 });
 
+test('module: only opt-in sessions stop graph forks after a rejected correction', async () => {
+  const e = { trigger: 'manual', messages: [] };
+  for (const env of [{}, { CREOLE_FALLBACK: 'on' }]) {
+    const session = { id: 'one' };
+    const store = new Map();
+    const { fire, calls } = setup({ env, session, store, replies: [answer('bad'), answer('still bad'), answer(GRAPH)] });
+    await fire('session.start', {});
+    await fire('prompt.submit', { text: 'Port the CLI', origin: { kind: 'composer' } });
+    assert.deepEqual(await fire('session.compact', e), fallback(e));
+    assert.equal(calls.forks.length, 2);
+    if (!env.CREOLE_FALLBACK) {
+      assert.ok((await fire('session.compact', e)).messages);
+      assert.ok(!calls.logs.some((line) => line.includes('fallback_tripped')));
+      continue;
+    }
+    assert.deepEqual(await fire('session.compact', e), { next: e });
+    assert.equal(calls.forks.length, 2);
+    assert.deepEqual(calls.logs.filter((line) => line.includes('fallback_tripped')).map(JSON.parse),
+      [{ event: 'fallback_tripped', reason: 'rejections' }]);
+    const resumed = setup({ env, session, store });
+    await resumed.fire('session.start', {});
+    assert.deepEqual(await resumed.fire('session.compact', e), { next: e });
+    assert.equal(resumed.calls.forks.length, 0);
+    session.id = 'two';
+    assert.ok((await fire('session.compact', e)).messages);
+  }
+});
+
+test('module: a valid correction resets both counts before two degraded restores trip fallback', async () => {
+  const e = { trigger: 'auto', messages: [] };
+  const { fire, calls } = setup({ env: { CREOLE_FALLBACK: 'on' },
+    replies: [new Error('offline'), answer('bad'), answer(GRAPH), answer('bad'), new Error('offline'), new Error('offline')] });
+  await fire('session.start', {});
+  assert.deepEqual(await fire('session.compact', e), fallback(e));
+  const restored = await fire('session.compact', e);
+  await commit(fire, restored.messages[0].text);
+  assert.deepEqual(await fire('session.compact', e), fallback(e));
+  assert.ok(!calls.logs.some((line) => line.includes('fallback_tripped')));
+  assert.deepEqual(await fire('session.compact', e), fallback(e));
+  assert.deepEqual(await fire('session.compact', e), { next: e });
+  assert.equal(calls.forks.length, 6);
+  assert.deepEqual(calls.logs.filter((line) => line.includes('fallback_tripped')).map(JSON.parse),
+    [{ event: 'fallback_tripped', reason: 'degraded' }]);
+});
+
 test('module: every compaction ends exactly once within two graph calls, and a fallback gets the current messages, labeled degraded', async () => {
   for (const [name, replies, extra, want] of [
     ['malformed twice', [answer('no graph'), answer('still none')], {}, { forks: 2, fallback: 1 }],

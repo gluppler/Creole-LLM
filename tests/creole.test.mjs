@@ -278,7 +278,7 @@ function session(env = {}, { said = [SAID] } = {}) {
   const transcript = join(dir, 'transcript.jsonl');
   const fullEnv = { CLAUDE_PLUGIN_DATA: join(dir, 'data'), ...env };
   const call = (event, extra = {}) => handle({ session_id: 's1', transcript_path: transcript, hook_event_name: event, ...extra }, fullEnv);
-  const log = (...entries) => writeFileSync(transcript, jsonl(...entries));
+  const log = (...entries) => writeFileSync(transcript, jsonl({ type: 'user', message: { content: 'Read src/routes/auth.ts, test/refresh.spec.ts and src/middleware/limit.ts' } }, ...entries));
   const stateDir = join(fullEnv.CLAUDE_PLUGIN_DATA || fullEnv.PLUGIN_DATA, 'sessions', 's1');
   for (const text of said) addUser(stateDir, text);
   return { call, log, stateDir };
@@ -545,7 +545,7 @@ test('one handler for every host: Cursor and Gemini CLI events, growth estimated
   const big = 'x'.repeat(16000); // about 4k tokens per payload, so the 40k headroom fills on the 10th
   const fire = (call, event, field) => { for (let i = 0; i < 20; i++) { const r = call(event, { [field]: big }); if (r) return [r, i + 1]; } };
 
-  for (const id of ['c1', 'g1']) addUser(join(dir, 'sessions', id), SAID); // the words the graph's constraint quotes
+  for (const id of ['c1', 'g1']) addUser(join(dir, 'sessions', id), SAID + '. Read src/routes/auth.ts and test/refresh.spec.ts'); // the words the graph's constraint quotes
   const cursor = (event, extra = {}) => handle({ conversation_id: 'c1', hook_event_name: event, ...extra }, { CLAUDE_PLUGIN_DATA: dir, CURSOR_VERSION: '3.20.17', CREOLE_HEADROOM_TOKENS: '40000' });
   assert.equal(cursor('beforeSubmitPrompt', { prompt: 'Build the export' }), null);
   const [first, calls] = fire(cursor, 'postToolUse', 'tool_output');

@@ -56,6 +56,7 @@ import {
   MAX_ALL_BYTES,
   MAX_SESSION_BYTES,
   mergeDelta,
+  observeFallback,
   projectContext,
   redactSecrets,
   renderGraph,
@@ -398,6 +399,19 @@ async function compact($, s, e, next) {
   const sid = await $.session.id(); // the compacted session, though a /clear may follow during the fork
   s.skill ??= graphSkill(await $.fs.read(`${$.plugin.root}/skills/creole/SKILL.md`).catch(() => '')) || null;
   const record = await sessionRecord($, sid).catch(() => null);
+  const breaker = s.breakers?.get(sid) ?? {};
+  if (s.breakers) {
+    if (breaker.fallback || record?.fallback) {
+      await disarm($, s);
+      return next(e);
+    }
+    s.breakers.set(sid, breaker);
+  }
+  const observe = (key, failed) => {
+    if (!s.breakers) return;
+    const reason = observeFallback(breaker, key, failed);
+    if (reason) $.ui.log(JSON.stringify({ event: 'fallback_tripped', reason }), { to: 'debug' });
+  };
   // A record that went while the session ran, or user turns Creole never kept: the session is incomplete.
   // Turns it cannot count right now decline this compaction only, and are asked again at the next.
   const lost = record && !went(s, sid, record) ? await missing($, s, sid, record).catch(() => null) : null;
@@ -497,6 +511,7 @@ async function compact($, s, e, next) {
       // On the retry, a graph whose only problem is length is kept: long beats lost.
       if (!errors.length || (tooLong && attempt === 1)) {
         if (await stale()) return dropped();
+        observe('rejections', false);
         if (warning) $.ui.log(warning);
         const rendered = graphed ? renderGraph(graph) : written;
         // Stored either way: the conversation opens with it next time, or the engine's summary carries it.
@@ -555,12 +570,15 @@ async function compact($, s, e, next) {
             fork,
           },
         };
+        observe('degraded', false);
         $.ui.log(`creole-issued ${JSON.stringify(s.issued.log)}`, { to: 'debug' });
         await disarm($, s);
         return { messages: [{ role: 'user', text, toolUses: [] }] };
       }
       why = { reason: graphed ? 'invalid-graph' : 'invalid-checkpoint', errors };
       $.ui.log(`Creole graph attempt ${attempt + 1} rejected: ${errors.join(' ')}`, { to: 'debug' });
+      observe('rejections', true);
+      if (breaker.fallback) break;
       prompt += `\n\nYour reply was:\n${redactSecrets(String(reply.text))}\n\nIt needs fixing:\n- ${errors.join('\n- ')}\nReply with only the corrected ${graphed ? (update?.kind ?? 'graph') : 'checkpoint'}.`;
     }
   const failed =
@@ -581,6 +599,12 @@ async function compact($, s, e, next) {
     { to: 'debug' },
   );
   await disarm($, s);
+  observe('degraded', true);
+  if (breaker.fallback)
+    await changeRecord($, s, sid, (r) => ({
+      fallback: breaker.fallback,
+      unverified: Object.keys(r).length ? r.unverified : true,
+    }), true);
   // The engine's summary keeps what Creole could not: the user's active instructions, and the graph when one was
   // written.
   const keep = [
@@ -654,6 +678,8 @@ export const register = (on, options = {}) => {
       CLAUDE_PLUGIN_OPTION_HEADROOM_TOKENS: options.headroom_tokens,
     };
     s.cfg = config(env, skillMetadata(skill));
+    if (s.cfg.checkpoint === 'graph' && (await $.env.get('CREOLE_FALLBACK')) === 'on') s.breakers ??= new Map();
+    else s.breakers = null;
     s.headroom = s.cfg.headroom;
     const settings = settingsNotice(s.cfg);
     if (settings) $.ui.log(settings);

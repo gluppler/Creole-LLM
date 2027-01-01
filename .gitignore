@@ -88,3 +88,4 @@ secrets*
 !/tests/retention-multi-compact.test.mjs
 !/experiments/language/roundtrip.mjs
 !/tests/roundtrip.test.mjs
+!/tests/failure-fallback.test.mjs
