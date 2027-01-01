@@ -51,11 +51,14 @@ plugin must keep its hash, and the three hashes must differ.
 | --- | --- |
 | OpenCode V2 | A self-contained server plugin with `index.mjs` |
 | Grok | `plugin.json` naming the arm and `hooks/hooks.json` with a startup or prompt command hook. Set `CREOLE_BENCH_ADAPTER=hooks` after confirming the adapter. |
-| Codex | The plugin's published `AGENTS.md` instructions, loaded in an isolated Codex home |
-| Antigravity (`agy`) | The plugin's published `AGENTS.md` instructions, loaded in the task workspace |
+| Codex | Published runtime instructions staged as `AGENTS.md` in an isolated Codex home |
+| Antigravity (`agy`) | Published runtime instructions staged as `AGENTS.md` in the task workspace |
 
-For instruction-based comparisons, only the `AGENTS.md` content is measured.
-Do not describe these as full-plugin results. If a plugin lacks a suitable
+Check the source before staging it. A repository's root `AGENTS.md` can be
+a contributor guide. For a skill comparison, use the complete body of the
+active `skills/<name>/SKILL.md` without its YAML header. Record the revision
+and file hash for each source. Label these results as instruction-only.
+They do not measure the other plugins' hooks or tools. If a plugin lacks a suitable
 integration, leave the comparison pending. Do not substitute another plugin
 or fabricate an entry. Codex also needs `CREOLE_BENCH_CODEX_HOME` pointing to
 an isolated profile with this checkout's `hooks/codex-hooks.json` as the trusted
