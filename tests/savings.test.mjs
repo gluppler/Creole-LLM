@@ -90,7 +90,7 @@ test('only the local signer can attach a passing report and raw extra fields sta
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const cwd = join(home, 'repo');
   for (const path of ['package.json', 'scripts/savings.mjs', 'lib', 'benchmarks/run.mjs', 'benchmarks/live.mjs',
-    'benchmarks/source.mjs', 'benchmarks/stats.mjs', 'benchmarks/tasks/manifest.json'])
+    'benchmarks/source.mjs', 'benchmarks/stats.mjs', 'benchmarks/cost.mjs', 'benchmarks/tasks/manifest.json'])
     cpSync(path, join(cwd, path), { recursive: true });
   execFileSync('git', ['init', '-q', cwd]);
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');

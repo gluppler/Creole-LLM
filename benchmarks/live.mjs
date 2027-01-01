@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { sumCosts } from './cost.mjs';
 import { loadUsers, sessionDir } from '../lib/creole-core.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -65,7 +66,9 @@ function measured(value, cost = false) {
 
 function sum(values, cost = false) {
   const checked = values.map(v => measured(v, cost));
-  return checked.includes(null) ? null : measured(checked.reduce((a, b) => a + b, 0), cost);
+  if (checked.includes(null)) return null;
+  if (cost) return checked.includes(0) ? null : sumCosts(checked);
+  return measured(checked.reduce((a, b) => a + b, 0));
 }
 
 function single(name, values) {
@@ -115,6 +118,7 @@ export function telemetry(agent, text) {
   const steps = events.filter(e => e.type === 'step_finish');
   if (events.some(e => e.usage != null && (e !== result || steps.length))) throw new Error('Ambiguous usage');
   if (steps.length) {
+    if (!steps.every(e => e.model || e.modelID || e.part?.model || e.part?.modelID)) meta.observed_model = null;
     const rows = steps.map(({ part }) => {
       const t = part.tokens;
       return counts(sum([t.input, t.cache?.read, t.cache?.write]), sum([t.output, t.reasoning]),

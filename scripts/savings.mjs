@@ -4,6 +4,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, writeFil
 import { join, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { catalog, hostClass, runBenchmark, settings } from '../benchmarks/run.mjs';
+import { withinBudget } from '../benchmarks/cost.mjs';
 import { evidence, sourceHash } from '../benchmarks/source.mjs';
 import { readRows } from '../benchmarks/stats.mjs';
 
@@ -11,17 +12,6 @@ const root = resolve(import.meta.dirname, '..');
 const tasks = catalog.tasks.map(task => task.id);
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const positive = value => Number.isSafeInteger(value) && value > 0;
-
-// Compare the decimal amounts written to JSON exactly, including exponent notation.
-function amount(value) {
-  const [mantissa, exponent] = String(value).split('e');
-  const scale = (mantissa.split('.')[1]?.length ?? 0) - Number(exponent ?? 0);
-  return [BigInt(mantissa.replace('.', '')), scale];
-}
-function withinBudget(candidate, native) {
-  const [a, x] = amount(candidate), [b, y] = amount(native);
-  return 20n * a * 10n ** BigInt(Math.max(0, y - x)) <= b * 10n ** BigInt(Math.max(0, x - y));
-}
 
 function inspect(rows, candidate, complete) {
   if (!Array.isArray(rows) || !rows.length || !digest(candidate)) throw new Error('Missing live measurements');
