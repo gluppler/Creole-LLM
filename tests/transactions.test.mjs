@@ -56,7 +56,7 @@ test('graph transitions: a correction keeps the new words, resolution drops the 
       const reopen = delta(4, '+ I1: `test/retry.spec.ts`: flaky under load', '+ H1: a timer shared between attempts -> I1', '~ S1: retry loop | reopened | remaining: flake -> I1', 'L: Flake reported');
       ({ graph, errors } = apply(graph, reopen));
       assert.deepEqual(errors, []);
-      assert.deepEqual(differences(graph, { ...UNRELATED, C1: { text: '"at most 2 retries"' }, I1: { text: '`test/retry.spec.ts`: flaky under load' }, H1: { links: ['I1'] }, S1: { links: ['I1'] } }), []);
+      assert.deepEqual(differences(graph, { ...UNRELATED, C1: { text: '"at most 2 retries"' }, I1: null, H1: null, I2: { text: '`test/retry.spec.ts`: flaky under load' }, H2: { links: ['I2'] }, S1: { links: ['I2'] } }), []);
       assert.equal(graph.pass, 4);
 
       // A delta already committed, replayed, cannot advance the pass or change the graph.
@@ -85,7 +85,7 @@ test('200 open-and-resolve transitions on a fixed active set return the resolved
     let errors;
     ({ graph, errors } = apply(graph, delta(++pass, `+ I1: \`test/import.spec.ts\`: case ${k} fails`, `+ H1: cause ${k} -> I1`, '~ S1: importer | in progress | remaining: edge cases -> I1', `L: Case ${k} found`)));
     assert.deepEqual(errors, []);
-    ({ graph, errors } = apply(graph, delta(++pass, '- I1', `L: Case ${k} fixed`)));
+    ({ graph, errors } = apply(graph, delta(++pass, `- I${k}`, `L: Case ${k} fixed`)));
     assert.deepEqual(errors, []);
     assert.equal(Object.keys(graph.nodes).filter((id) => /^[IH]/.test(id)).length, 0, `transition ${k}`);
     assert.deepEqual(differences(graph, { ...fixed, S1: { links: [] } }), [], `transition ${k}`);

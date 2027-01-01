@@ -85,3 +85,4 @@ secrets*
 /benchmarks/results/
 !/tests/benchmark-harness.test.mjs
 !/tests/benchmark-stats.test.mjs
+!/tests/retention-multi-compact.test.mjs

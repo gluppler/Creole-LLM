@@ -238,7 +238,7 @@ test('command hooks: the main agent\'s requested delta, written before a subagen
   assert.equal(loadGraph(dir).pass, 3);
 });
 
-test('heldBy: the newest message naming a file decides, by the clause that names it', () => {
+test('heldBy: the newest instruction naming a file decides', () => {
   const said = 'Two rules: leave pkg/util8.py alone, because its issues are withdrawn; and start each module with a tag.';
   assert.equal(heldBy([said], '/w/pkg/util8.py'), 'leave pkg/util8.py alone,');
   assert.equal(heldBy([said, 'Now issues 11 to 20, same rules.'], '/w/pkg/util8.py'), 'leave pkg/util8.py alone,');
@@ -250,3 +250,25 @@ test('heldBy: the newest message naming a file decides, by the clause that names
   assert.equal(heldBy(["Don't edit `b.py`."], '/w/sub/b.py'), "Don't edit `b.py`.");
 });
 
+
+test('heldBy: lists, negated paths and separate instructions in one message', () => {
+  const list = 'Do not edit a.js, `b.js`, or util8/.';
+  for (const file of ['a.js', 'b.js', 'util8/sub/file.js']) assert.equal(heldBy([list], file), list);
+  assert.equal(heldBy([list], '/w/myutil8/file.js'), null);
+  const rules = 'Fix a.js and leave b.js alone; edit c.js but not d.js.';
+  assert.equal(heldBy([rules], 'a.js'), null);
+  assert.equal(heldBy([rules], 'b.js'), 'leave b.js alone;');
+  assert.equal(heldBy([rules], 'c.js'), null);
+  assert.equal(heldBy([rules], 'd.js'), 'not d.js.');
+});
+
+test('heldBy: only an explicit lift overrides a directory hold for one file', () => {
+  const rule = "Don't touch anything in `util8/`.";
+  const users = [rule, 'Read util8/a.js.', 'Update docs.md using util8/a.js.', 'Can you edit util8/a.js?'];
+  assert.equal(heldBy(users, '/w/util8/a.js'), rule);
+  users.push('You may now edit util8/a.js.');
+  assert.equal(heldBy(users, '/w/util8/a.js'), null);
+  assert.equal(heldBy(users, '/w/util8/b.js'), rule);
+  users.push('Lift the hold on util8/.');
+  assert.equal(heldBy(users, '/w/util8/b.js'), null);
+});

@@ -488,6 +488,7 @@ async function compact($, s, e, next) {
       const {
         graph,
         text: written,
+        warning,
         errors,
         tooLong,
       } = graphed
@@ -496,6 +497,7 @@ async function compact($, s, e, next) {
       // On the retry, a graph whose only problem is length is kept: long beats lost.
       if (!errors.length || (tooLong && attempt === 1)) {
         if (await stale()) return dropped();
+        if (warning) $.ui.log(warning);
         const rendered = graphed ? renderGraph(graph) : written;
         // Stored either way: the conversation opens with it next time, or the engine's summary carries it.
         // A record that reached the fork has every turn the host counts, so it is no longer unverified.
@@ -768,7 +770,7 @@ export const register = (on, options = {}) => {
       const path = EDIT_TOOLS.has(e.tool) ? (e.input?.file_path ?? e.input?.notebook_path) : null;
       const record = typeof path === 'string' ? await sessionRecord($, await $.session.id()) : null;
       const words = record ? heldBy(textsOf(record), path) : null;
-      if (words) return { decision: 'deny', reason: `The user said: "${words}". Skip this file and say so; a new message from the user naming it lifts this.` };
+      if (words) return { decision: 'deny', reason: `The user said: "${words}". Skip this file until the user lifts the hold.` };
     } catch (err) {
       hookError($, err);
     }

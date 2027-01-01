@@ -222,7 +222,7 @@ export default function creole(pi: ExtensionAPI) {
     if (!update && !state.pending) return;
 
     // A constraint must quote the user's kept words (applyUpdate's grounding).
-    const { graph, errors, tooLong } = applyUpdate(state.graph, update, cfg.maxWords, { users: state.users });
+    const { graph, errors, tooLong, warning } = applyUpdate(state.graph, update, cfg.maxWords, { users: state.users });
     // Only enforce an update Creole asked for, and retry once, so a failing model never loops.
     // On the retry, an update whose only problem is length is kept anyway: long beats lost.
     const retryUsed = state.retried || !state.pending;
@@ -243,6 +243,7 @@ export default function creole(pi: ExtensionAPI) {
       return;
     }
 
+    if (warning) ctx.ui?.notify?.(warning, 'warning');
     state = { ...state, pending: false, retried: false, graph, summaryDue: true };
     if (autoCompact && ctx.compact) {
       const scheduled = state;
